@@ -49,12 +49,32 @@ class VerificationUnavailable(commands.CheckFailure):
     pass
 
 
-def get_event_hour() -> int:
+def get_event_tz():
     try:
-        return datetime.now(ZoneInfo(EVENT_TIMEZONE)).hour
+        return ZoneInfo(EVENT_TIMEZONE)
     except Exception:
         # Fallback to system local time if timezone config is invalid.
-        return tm.localtime().tm_hour
+        return datetime.now().astimezone().tzinfo
+
+
+def get_event_now() -> datetime:
+    return datetime.now(get_event_tz())
+
+
+def parse_event_time(value) -> datetime:
+    return datetime.strptime(value, "%Y-%m-%d %H:%M").replace(tzinfo=get_event_tz())
+
+
+def get_event_status() -> str:
+    """'before', 'ended', 'night' oder 'active'"""
+    now = get_event_now()
+    if now < parse_event_time(settings.EVENT_START):
+        return "before"
+    if now >= parse_event_time(settings.EVENT_END):
+        return "ended"
+    if settings.is_night_hour(now.hour):
+        return "night"
+    return "active"
 
 
 
@@ -95,34 +115,11 @@ def is_verified():
     return commands.check(verified)
 
 
-# Normal (06:00 - 00:00 Uhr)
-#def is_day():
-#    def day(ctx):
-#        hour = get_event_hour()
-#        if hour < 6 or hour > 23:
-#            return False
-#        return True
-#    return commands.check(day)
-
-# Ende (06:00 - 22:00 Uhr)
 def is_day():
     def day(ctx):
-        # gleiche Zeitzone wie im Error-Handler, sonst passt die Fehlermeldung nicht
-        hour = get_event_hour()
-        if hour < settings.EVENT_START_HOUR or hour > settings.EVENT_END_HOUR:
-            return False
-        return True
+        # gleiche Prüfung wie im Error-Handler, sonst passt die Fehlermeldung nicht
+        return get_event_status() == "active"
     return commands.check(day)
-
-# Start (06:00 - 16:00 Uhr)
-#def is_day():
-#    def day(ctx):
-#        time = tm.localtime()
-#        print(time.tm_hour)
-#        if time.tm_hour < 6 or time.tm_hour > 15:
-#            return False
-#        return True
-#    return commands.check(day)
 
 
 
@@ -158,28 +155,26 @@ class Game(commands.Cog):
             # ctx.respond nutzt automatisch followup, falls schon geantwortet wurde
             return await ctx.respond(embed=embed, ephemeral=True)
 
-        hour = get_event_hour()
-# Normal (22:00 Uhr)
-    #        if hour < 6 or hour > 23:
-#            embed = discord.Embed(title="Fehler", description="Der Osterhase versteckt zwischen 0:00 und 6:00 Uhr neue Eier, aus diesem Grund hat deine Oma dich ins Bett geschickt!", color=discord.Color.red())
-#            embed.set_footer(text=f"Made by ItsKoga ❤")
-#            return await ctx.response.send_message(embed=embed, ephemeral=True)
+        status = get_event_status()
+        if status == "before":
+            start_ts = int(parse_event_time(settings.EVENT_START).timestamp())
+            embed = discord.Embed(title="Fehler", description=f"Der Osterhase schläft noch!\nDas Event startet <t:{start_ts}:F>!", color=discord.Color.red())
+            embed.set_footer(text=f"Made by ItsKoga ❤")
+            return await ctx.response.send_message(embed=embed, ephemeral=True)
 
-# Ende (20:00 Uhr)
-        if hour < settings.EVENT_START_HOUR or hour > settings.EVENT_END_HOUR:
+        if status == "night":
+            embed = discord.Embed(title="Fehler", description=f"Der Osterhase versteckt zwischen {settings.NIGHT_START_HOUR}:00 und {settings.NIGHT_END_HOUR}:00 Uhr neue Eier, aus diesem Grund hat deine Oma dich ins Bett geschickt!", color=discord.Color.red())
+            embed.set_footer(text=f"Made by ItsKoga ❤")
+            return await ctx.response.send_message(embed=embed, ephemeral=True)
+
+        if status == "ended":
             embed = discord.Embed(title="Fehler", description="Der osterhase geht nun bis zum nächsten Jahr schlafen!\nDas Event ist nun zu Ende!", color=discord.Color.red())
             embed.set_footer(text=f"Made by ItsKoga ❤")
             return await ctx.response.send_message(embed=embed, ephemeral=True)
-        
-# Start 6:00 Uhr Aktuell nach 15 Uhr
-    #        if hour < 6 or hour > 15:
-#            embed = discord.Embed(title="Fehler", description="Der osterhase schläft noch!\nDas Event startet um 6:00 Uhr!", color=discord.Color.red())
-#            embed.set_footer(text=f"Made by ItsKoga ❤")
-#            return await ctx.response.send_message(embed=embed, ephemeral=True)
-        else:
-            embed = discord.Embed(title="Fehler", description=f"An dem Oster-event können nur verifizierte User teilnehmen! Du kannst dich in <#665566988319326275> mit /verify verifizieren!\n\n*Hinweis: Nach der Verifizierung kann es bis zu {settings.UNVERIFIED_CACHE_SECONDS // 60} Minuten dauern, bis du am Event teilnehmen kannst.*", color=discord.Color.red())
-            embed.set_footer(text=f"Made by ItsKoga ❤")
-            return await ctx.response.send_message(embed=embed, ephemeral=True)
+
+        embed = discord.Embed(title="Fehler", description=f"An dem Oster-event können nur verifizierte User teilnehmen! Du kannst dich in <#665566988319326275> mit /verify verifizieren!\n\n*Hinweis: Nach der Verifizierung kann es bis zu {settings.UNVERIFIED_CACHE_SECONDS // 60} Minuten dauern, bis du am Event teilnehmen kannst.*", color=discord.Color.red())
+        embed.set_footer(text=f"Made by ItsKoga ❤")
+        return await ctx.response.send_message(embed=embed, ephemeral=True)
         
     @commands.Cog.listener()
     async def on_application_command_completion(self, ctx):

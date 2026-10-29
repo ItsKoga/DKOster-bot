@@ -2,12 +2,14 @@
 # Viele User mit unterschiedlicher Aktivität und Taktik spielen mehrere Tage,
 # am Ende wird das Leaderboard und eine Auswertung je Taktik angezeigt.
 #
-# Nutzung: python3 test_settings.py [--users 100] [--days 3] [--seed 1] [--runs 1]
+# Nutzung: python3 test_settings.py [--users 100] [--seed 1] [--runs 1]
+# Die Event-Dauer kommt aus EVENT_START / EVENT_END in settings.py.
 
 import argparse
 import random
 import statistics
 from collections import defaultdict
+from datetime import datetime, timedelta
 
 import settings
 
@@ -293,22 +295,37 @@ def create_users(amount, rng):
     return [User(i + 1, rng.choices(names, weights=weights)[0], TACTICS[i % len(TACTICS)], rng) for i in range(amount)]
 
 
-def simulate(user_amount, days, seed):
+def event_range():
+    start = datetime.strptime(settings.EVENT_START, "%Y-%m-%d %H:%M")
+    end = datetime.strptime(settings.EVENT_END, "%Y-%m-%d %H:%M")
+    return start, end
+
+
+def simulate(user_amount, seed):
     rng = random.Random(seed)
     users = create_users(user_amount, rng)
     totals = defaultdict(int)
 
+    start, end = event_range()
+    days = (end.date() - start.date()).days + 1
     for day in range(days):
         is_last_day = day == days - 1
         day_factor = {u.name: rng.uniform(0.6, 1.3) for u in users}
-        for hour in range(settings.EVENT_START_HOUR, settings.EVENT_END_HOUR + 1):
+        date = start.date() + timedelta(days=day)
+        for hour in range(24):
+            hour_start = datetime.combine(date, datetime.min.time()) + timedelta(hours=hour)
+            if settings.is_night_hour(hour) or hour_start + timedelta(hours=1) <= start or hour_start >= end:
+                continue
             for u in users:
                 _, online_chance, _ = ACTIVITIES[u.activity]
                 u.online = rng.random() < min(1.0, online_chance * day_factor[u.name])
                 if u.tactic == "Spätstarter" and not is_last_day:
                     u.online = False
             for minute in range(60):
-                now = day * 86400 + hour * 3600 + minute * 60
+                minute_time = hour_start + timedelta(minutes=minute)
+                if minute_time < start or minute_time >= end:
+                    continue
+                now = int((minute_time - start).total_seconds())
                 ranking = sorted(users, key=lambda u: u.points, reverse=True)
                 for u in users:
                     u.remove_rotten(now)
@@ -329,7 +346,8 @@ def simulate(user_amount, days, seed):
 
 def print_settings():
     print("=== Aktive Settings ===")
-    print(f"Event: {settings.EVENT_START_HOUR}:00 - {settings.EVENT_END_HOUR + 1}:00 Uhr, Collect-Cooldown {settings.COLLECT_COOLDOWN}s")
+    print(f"Event: {settings.EVENT_START} - {settings.EVENT_END}, Nachtpause {settings.NIGHT_START_HOUR}:00 - {settings.NIGHT_END_HOUR}:00 Uhr, "
+          f"Collect-Cooldown {settings.COLLECT_COOLDOWN}s")
     print(f"Nester: {settings.NEST_TYPE_WEIGHTS}, normal {settings.NORMAL_NEST}, special {settings.SPECIAL_NEST}")
     print(f"Drops (special): Talisman {settings.TALISMAN_DROP_CHANCE}, Hasenpfote {settings.RABBIT_FOOT_DROP_CHANCE}, Kuchen {settings.CAKE_DROP_CHANCE}")
     print(f"Kuchen: {settings.CAKE_CHOCOLATE_COST} Schokoeier + {settings.CAKE_UNCOOKED_COST} rohe Eier = {settings.CAKE_POINTS} Punkte")
@@ -386,7 +404,6 @@ def print_totals(users, totals, runs):
 def main():
     parser = argparse.ArgumentParser(description="Simuliert das Oster-Event mit den Werten aus settings.py")
     parser.add_argument("--users", type=int, default=100, help="Anzahl simulierter User")
-    parser.add_argument("--days", type=int, default=3, help="Anzahl Event-Tage")
     parser.add_argument("--seed", type=int, default=None, help="Seed für reproduzierbare Ergebnisse")
     parser.add_argument("--runs", type=int, default=1, help="Anzahl Durchläufe für die Durchschnittstabellen")
     args = parser.parse_args()
@@ -397,7 +414,7 @@ def main():
     users = []
     for run in range(args.runs):
         seed = None if args.seed is None else args.seed + run
-        users, totals = simulate(args.users, args.days, seed)
+        users, totals = simulate(args.users, seed)
         for key, value in totals.items():
             all_totals[key] += value
         ranking = sorted(users, key=lambda u: u.points, reverse=True)

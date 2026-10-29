@@ -6,8 +6,19 @@
 # ----------------------------
 # Event-Zeit
 # ----------------------------
-EVENT_START_HOUR = 6  # Ab dieser Stunde sind die Commands nutzbar
-EVENT_END_HOUR = 21   # Nach dieser Stunde (also ab 22:00 Uhr) ist das Event zu Ende
+# Format "JJJJ-MM-TT HH:MM", Zeitzone = EVENT_TIMEZONE aus der .env (Standard Europe/Berlin)
+EVENT_START = "2027-03-26 06:00"  # Ab hier ist das Event aktiv
+EVENT_END = "2027-03-29 22:00"    # Ab hier ist das Event zu Ende
+
+# Nachtpause, gilt jeden Tag zwischen Start und Ende (darf auch über Mitternacht gehen, z.B. 22 bis 6)
+NIGHT_START_HOUR = 0   # Ab dieser Stunde ist Nachtpause
+NIGHT_END_HOUR = 6     # Ab dieser Stunde sind die Commands wieder nutzbar
+
+
+def is_night_hour(hour):
+    if NIGHT_START_HOUR <= NIGHT_END_HOUR:
+        return NIGHT_START_HOUR <= hour < NIGHT_END_HOUR
+    return hour >= NIGHT_START_HOUR or hour < NIGHT_END_HOUR
 
 
 # ----------------------------
