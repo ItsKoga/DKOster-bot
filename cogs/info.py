@@ -129,6 +129,7 @@ class Info(commands.Cog):
                                       description=f"- **/collect:** Suche Ostereier im Garten\n\
 - **/stats:** Zeigt die Stats eines Users an\n\
 - **/leaderboard:** Zeigt die Top {settings.LEADERBOARD_SIZE} der User an\n\
+- **/achievements:** Zeigt deine Achievements und Fortschritte\n\
 - **/fight:** Startet Eierditschen gegen einen User\n\
 - **/groupfight:** Startet ein Gruppeneierditschen (mind. {settings.GROUP_FIGHT_MIN_PLAYERS} Spieler, alle 5 Minuten möglich)\n\
 - **/throw:** Wirf ein Ei ein :egg: auf einen anderen User, um diesem <:Schoko_Ei:1221556659030196284> zu klauen\n\

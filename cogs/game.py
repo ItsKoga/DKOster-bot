@@ -9,6 +9,7 @@ import asyncio
 import log_helper
 import settings
 import system
+import achievements
 
 import random
 import requests
@@ -248,15 +249,21 @@ Du möchtest keine Benachrichtigungen mehr erhalten? Dann deaktiviere den Ping e
                 for i in range(rewards.rabbit_foot_count):
                     await system.Update.user_add_one_rabbit_foot_count(self.value[0])
                     log(f"/collect : {ctx.author.name} hat eine Hasenpfote erhalten!")
+                for i in range(rewards.cakes):
+                    await system.Add.cake(self.value[0], nested=True)
+                    log(f"/collect : {ctx.author.name} hat einen Kuchen erhalten!", "SUCCESS")
                 
                 if rewards.schokoei or rewards.gekochtesEi or rewards.ungekochtesEi:
                     await system.Update.stats_add_nests_found()
                     await system.Update.user_add_found_nests(self.value[0])
+                if rewards.type == "special":
+                    await system.Update.user_add_special_nest(self.value[0])
 
                 log(f"{ctx.author.name} wurden die Belohnungen hinzugefügt!", "SUCCESS")
                 await system.Get.points(self.value[0])
                 await system.Update.user_add_collect(self.value[0])
                 self.value = (self.value[0], True)
+                await achievements.check_and_notify(interaction.channel, self.value[0])
 
             @discord.ui.button(label="1", style=discord.ButtonStyle.gray)
             async def one(self, button: discord.ui.Button, interaction: discord.Interaction):
@@ -327,10 +334,13 @@ Du möchtest keine Benachrichtigungen mehr erhalten? Dann deaktiviere den Ping e
             if rewards.schokoei or rewards.gekochtesEi or rewards.ungekochtesEi:
                 await system.Update.stats_add_nests_found()
                 await system.Update.user_add_found_nests(ctx.author.id)
+            if rewards.type == "special":
+                await system.Update.user_add_special_nest(ctx.author.id)
 
             log(f"{ctx.author.name} wurden die Belohnungen hinzugefügt!", "SUCCESS")
             await system.Get.points(ctx.author.id)
             await system.Update.user_add_collect(ctx.author.id)
+            await achievements.check_and_notify(ctx.channel, ctx.author.id)
 
 
         
@@ -395,6 +405,8 @@ Du möchtest keine Benachrichtigungen mehr erhalten? Dann deaktiviere den Ping e
         embed.set_footer(text=f"Made by ItsKoga ❤")
         await ctx.response.send_message(user.mention,embed=embed)
         await system.Get.points(ctx.author.id)
+        await achievements.check_and_notify(ctx.channel, ctx.author.id)
+        await achievements.check_and_notify(ctx.channel, user.id)
         
 
     @slash_command(name="fight", description="Fordere jemanden zum Kampf heraus", guild_only=True)
@@ -440,22 +452,23 @@ Du möchtest keine Benachrichtigungen mehr erhalten? Dann deaktiviere den Ping e
                 await interaction.message.edit(view=self)
                 start_time = tm.perf_counter()
 
+                # Kontostand kann sich seit der Anfrage geändert haben, daher vor dem Kampf erneut prüfen
+                for player in (ctx.author, user):
+                    if (await system.Get.user(player.id)).chocolate_eggs < bet:
+                        embed = discord.Embed(title="Fehler", description=f"{player.mention} hat nicht mehr genug <:Schoko_Ei:1221556659030196284>!", color=discord.Color.red())
+                        embed.set_footer(text=f"Made by ItsKoga ❤")
+                        return await interaction.response.send_message(embed=embed)
+
                 winner = random.choice([ctx.author.id, user.id])
                 looser = ctx.author.id if winner == user.id else user.id
                 embed = discord.Embed(title="Kampf", description=f"{ctx.author.mention} und {user.mention} kämpfen!", color=0xec6726)
                 embed.set_footer(text=f"Made by ItsKoga ❤")
                 await interaction.response.send_message(embed=embed)
 
+                # solo_fight zieht beiden den Einsatz ab und zahlt dem Sieger den doppelten Einsatz aus
                 await system.Add.solo_fight(ctx.author.id, user.id, bet, winner)
-                eggs = (await system.Get.user(looser)).chocolate_eggs
-
-                if eggs < bet:
-                    embed = discord.Embed(title="Error", description=f"{ctx.author.mention} hat nicht mehr genug <:Schoko_Ei:1221556659030196284>!", color=discord.Color.red())
-                    embed.set_footer(text=f"Made by ItsKoga ❤")
-                    return await interaction.original_response.edit_message(embed=embed)
-                
-                await system.Transfer.chocolate_eggs(looser, winner, bet)
                 log(f"/fight : {winner} hat {bet} Schokoeier von {looser} erhalten!", "SUCCESS")
+                await system.Update.user_add_fight_won(winner)
                 await system.Delete.egg((await system.Get.egg_check(looser, "cooked")).id)
                 fight_end_time = tm.perf_counter()
                 log(f"/fight : Kampf Dauer: {fight_end_time - start_time:.2f} Sekunden", "DEBUG")
@@ -471,6 +484,8 @@ Du möchtest keine Benachrichtigungen mehr erhalten? Dann deaktiviere den Ping e
 Und erhält {bet}x <:Schoko_Ei:1221556659030196284> von <@{looser}>.", color=0xec6726)
                 embed.set_footer(text=f"Made by ItsKoga ❤")
                 await msg.reply(embed=embed)
+                await achievements.check_and_notify(interaction.channel, winner, extra=["highroller"] if bet == settings.FIGHT_MAX_BET else None)
+                await achievements.check_and_notify(interaction.channel, looser)
             
             
             @discord.ui.button(label="Ablehnen", style=discord.ButtonStyle.danger)
@@ -648,6 +663,8 @@ Und erhält {bet}x <:Schoko_Ei:1221556659030196284> von <@{looser}>.", color=0xe
                     await msg.edit(embed=embed)
                     group_fight_running = False
                     log(f"/group_fight : Der Gruppenkampf ist beendet!", "SYSTEM")
+                    for participant in participants:
+                        await achievements.check_and_notify(self.message.channel, participant)
                 except discord.Forbidden as error:
                     group_fight_running = False
                     log(f"/group_fight : Fehlende Berechtigung beim Senden/Bearbeiten von Nachrichten! {error}", "ERROR")
@@ -703,6 +720,7 @@ Es müssen **mindestens {settings.GROUP_FIGHT_MIN_PLAYERS} Spieler** beitreten, 
         embed = discord.Embed(title="Kuchen backen", description="Deine Oma hat dir geholfen einen :cake: zu backen! Da niemand von einer Oma klaut sind deine Punkte sicher!", color=discord.Color.green())
         await ctx.response.send_message(embed=embed, ephemeral=True)
         await system.Get.points(ctx.author.id)
+        await achievements.check_and_notify(ctx.channel, ctx.author.id)
         
 
     @slash_command(name="talisman", description="Zeigt dir deinen Eier Talisman", guild_only=True)
@@ -749,6 +767,7 @@ Es müssen **mindestens {settings.GROUP_FIGHT_MIN_PLAYERS} Spieler** beitreten, 
         embed = discord.Embed(title="Tickets", description=f"Du hast {amount}x <:osterei:962802014226640996> eingetauscht!", color=0xec6726)
         embed.set_footer(text=f"Made by ItsKoga ❤")
         await ctx.response.send_message(embed=embed, ephemeral=True)
+        await achievements.check_and_notify(ctx.channel, ctx.author.id)
             
 
         

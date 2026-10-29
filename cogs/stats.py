@@ -10,6 +10,7 @@ import os
 import log_helper
 import settings
 import system
+import achievements
 
 log = log_helper.create("Stats")
 
@@ -67,11 +68,37 @@ class Stats(commands.Cog):
                                f"Jemanden getroffen: {hits}", inline=False)
         embed.add_field(name="Sammlung", value=f"/collect ausgeführt: {times_collected}\n"
                                f"Nester gefunden: {nests_found}", inline=False)
+        embed.add_field(name="Achievements", value=f":trophy: {len(achievements.unlocked_ids(profile))}/{len(achievements.ACHIEVEMENTS)}", inline=False)
         embed.set_footer(text="Made by ItsKoga ❤")
 
         await ctx.response.send_message(embed=embed, ephemeral=True)
 
 
+
+
+    @slash_command(name="achievements", description="Zeigt die Achievements eines Users an", guild_only=True)
+    async def achievements_command(self, ctx, user: discord.User = None):
+        user = user if user else ctx.author
+        log(f"{ctx.author.name} hat die Achievements von {user.name} angefordert!", "USER_ACTION")
+
+        await system.Get.points(user.id)
+        profile = await system.Get.user(user.id)
+        unlocked = achievements.unlocked_ids(profile)
+
+        embed = discord.Embed(title=f"Achievements von {user.display_name} ({len(unlocked)}/{len(achievements.ACHIEVEMENTS)})", color=0xec6726)
+        for achievement in achievements.ACHIEVEMENTS:
+            done = achievement["id"] in unlocked
+            if achievement["progress"] is None:
+                progress = ""
+            else:
+                current = min(achievement["progress"](profile), achievement["goal"])
+                progress = f" `{system.format_number(current)}/{system.format_number(achievement['goal'])}`"
+            embed.add_field(name=f"{'✅' if done else '🔒'} {achievement['emoji']} {achievement['name']}",
+                            value=f"{achievement['description']}{progress}\n"
+                                  f"Belohnung: {achievements.reward_text(achievement['reward'])}", inline=False)
+        embed.set_footer(text="Made by ItsKoga ❤")
+
+        await ctx.response.send_message(embed=embed, ephemeral=True)
 
 
     @slash_command(name="leaderboard", description="Zeigt die Top 10 der User an", guild_only=True)

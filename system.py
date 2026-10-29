@@ -61,7 +61,10 @@ class UserRow:
     eggs_hit_at: int = 0
     eggs_throwen_at: int = 0
     rabbit_foot_auto: bool = False
-
+    special_nests_found: int = 0
+    fights_won: int = 0
+    cakes_baked: int = 0
+    achievements: str = ""  # kommagetrennte Achievement-IDs
 
 
 @dataclass
@@ -194,7 +197,11 @@ class SQLiteCacheDB:
             eggs_hit INTEGER DEFAULT 0,
             eggs_hit_at INTEGER DEFAULT 0,
             eggs_throwen_at INTEGER DEFAULT 0,
-            rabbit_foot_auto INTEGER DEFAULT 0
+            rabbit_foot_auto INTEGER DEFAULT 0,
+            special_nests_found INTEGER DEFAULT 0,
+            fights_won INTEGER DEFAULT 0,
+            cakes_baked INTEGER DEFAULT 0,
+            achievements TEXT DEFAULT ''
         );
 
         CREATE TABLE IF NOT EXISTS eggs (
@@ -244,11 +251,19 @@ class SQLiteCacheDB:
         ON CONFLICT(stat) DO UPDATE SET value = value;
         """)
 
-        # Migration: Spalte für bestehende Datenbanken nachrüsten
+        # Migration: Spalten für bestehende Datenbanken nachrüsten
         async with self.db.execute("PRAGMA table_info(users)") as cur:
             columns = [c[1] for c in await cur.fetchall()]
-        if "rabbit_foot_auto" not in columns:
-            await self.db.execute("ALTER TABLE users ADD COLUMN rabbit_foot_auto INTEGER DEFAULT 0")
+        new_columns = {
+            "rabbit_foot_auto": "INTEGER DEFAULT 0",
+            "special_nests_found": "INTEGER DEFAULT 0",
+            "fights_won": "INTEGER DEFAULT 0",
+            "cakes_baked": "INTEGER DEFAULT 0",
+            "achievements": "TEXT DEFAULT ''",
+        }
+        for column, definition in new_columns.items():
+            if column not in columns:
+                await self.db.execute(f"ALTER TABLE users ADD COLUMN {column} {definition}")
 
         await self.db.commit()
 
@@ -263,7 +278,8 @@ class SQLiteCacheDB:
         self.users.clear()
         async with self.db.execute("""
             SELECT user_id, last_hit, egg_talisman, rabbit_foot_count, used_rabbit_foot_count,
-                   notifications, points, cakes, chocolate_eggs, last_fight, used_collect, found_nests, tickets, eggs_throwen, eggs_hit, eggs_hit_at, eggs_throwen_at, rabbit_foot_auto
+                   notifications, points, cakes, chocolate_eggs, last_fight, used_collect, found_nests, tickets, eggs_throwen, eggs_hit, eggs_hit_at, eggs_throwen_at, rabbit_foot_auto,
+                   special_nests_found, fights_won, cakes_baked, achievements
             FROM users
         """) as cur:
             rows = await cur.fetchall()
@@ -287,7 +303,11 @@ class SQLiteCacheDB:
                 eggs_hit=r[14],
                 eggs_hit_at=r[15],
                 eggs_throwen_at=r[16],
-                rabbit_foot_auto=bool(r[17])
+                rabbit_foot_auto=bool(r[17]),
+                special_nests_found=r[18],
+                fights_won=r[19],
+                cakes_baked=r[20],
+                achievements=r[21] or ""
             )
 
         # ---- eggs + index
@@ -355,8 +375,9 @@ class SQLiteCacheDB:
                     INSERT INTO users(
                         user_id, last_hit, egg_talisman, rabbit_foot_count, used_rabbit_foot_count,
                         notifications, points, cakes, chocolate_eggs, last_fight, used_collect, found_nests,
-                        tickets, eggs_throwen, eggs_hit, eggs_hit_at, eggs_throwen_at, rabbit_foot_auto
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        tickets, eggs_throwen, eggs_hit, eggs_hit_at, eggs_throwen_at, rabbit_foot_auto,
+                        special_nests_found, fights_won, cakes_baked, achievements
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(user_id) DO UPDATE SET
                         last_hit=excluded.last_hit,
                         egg_talisman=excluded.egg_talisman,
@@ -374,7 +395,11 @@ class SQLiteCacheDB:
                         eggs_hit=excluded.eggs_hit,
                         eggs_hit_at=excluded.eggs_hit_at,
                         eggs_throwen_at=excluded.eggs_throwen_at,
-                        rabbit_foot_auto=excluded.rabbit_foot_auto;
+                        rabbit_foot_auto=excluded.rabbit_foot_auto,
+                        special_nests_found=excluded.special_nests_found,
+                        fights_won=excluded.fights_won,
+                        cakes_baked=excluded.cakes_baked,
+                        achievements=excluded.achievements;
                         
                 """, [
                     (
@@ -395,7 +420,11 @@ class SQLiteCacheDB:
                         u.eggs_hit,
                         u.eggs_hit_at,
                         u.eggs_throwen_at,
-                        1 if u.rabbit_foot_auto else 0
+                        1 if u.rabbit_foot_auto else 0,
+                        u.special_nests_found,
+                        u.fights_won,
+                        u.cakes_baked,
+                        u.achievements
                     )
                     for u in users_payload
                 ])
@@ -794,6 +823,7 @@ class Add:
         u.cakes += 1
         if not nested:
             u.chocolate_eggs -= settings.CAKE_CHOCOLATE_COST
+            u.cakes_baked += 1
 
         assert Database.handler is not None
         async with Database.handler._lock:
@@ -834,10 +864,10 @@ class Add:
         defender = await Get.user(defender_id)
 
         thrower.eggs_throwen += 1
-        defender.eggs_throwen_at
+        defender.eggs_throwen_at += 1
         if success:
-            defender.eggs_hit
-            thrower.eggs_hit_at += 1
+            thrower.eggs_hit += 1
+            defender.eggs_hit_at += 1
 
         assert Database.handler is not None
         async with Database.handler._lock:
@@ -957,6 +987,35 @@ class Update:
         assert Database.handler is not None
         async with Database.handler._lock:
             Database.handler.dirty_users.add(u.user_id)
+
+    @staticmethod
+    async def user_add_special_nest(id):
+        u = await Get.user(id)
+        u.special_nests_found += 1
+        assert Database.handler is not None
+        async with Database.handler._lock:
+            Database.handler.dirty_users.add(u.user_id)
+
+    @staticmethod
+    async def user_add_fight_won(id):
+        u = await Get.user(id)
+        u.fights_won += 1
+        assert Database.handler is not None
+        async with Database.handler._lock:
+            Database.handler.dirty_users.add(u.user_id)
+
+    @staticmethod
+    async def user_add_achievement(id, achievement_id):
+        u = await Get.user(id)
+        unlocked = [a for a in u.achievements.split(",") if a]
+        if achievement_id in unlocked:
+            return False
+        unlocked.append(achievement_id)
+        u.achievements = ",".join(unlocked)
+        assert Database.handler is not None
+        async with Database.handler._lock:
+            Database.handler.dirty_users.add(u.user_id)
+        return True
 
     # stats-Updates: im Cache inkrementieren (dirty_stats)
     @staticmethod
