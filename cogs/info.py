@@ -114,7 +114,7 @@ class Info(commands.Cog):
 - **/stats:** Zeigt die Stats eines Users an\n\
 - **/leaderboard:** Zeigt die Top 10 der User an\n\
 - **/fight:** Startet Eierditschen gegen einen User\n\
-- **/groupfight:** Startet ein Gruppeneierditschen (Alle 5 Minuten möglich)\n\
+- **/groupfight:** Startet ein Gruppeneierditschen (mind. 4 Spieler, alle 5 Minuten möglich)\n\
 - **/throw:** Wirf ein Ei ein :egg: auf einen anderen User, um diesem <:Schoko_Ei:1221556659030196284> zu klauen\n\
 - **/bake:** Lässt deine Oma einen :cake: backen\n\
 - **/talisman:** Wähle aus ob du mehr <:osterei:962802014226640996> oder :egg: finden möchtest\n\

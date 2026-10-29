@@ -35,6 +35,10 @@ def _parse_owner_id():
 
 OWNER_ID = _parse_owner_id()
 
+DEBUG_MODE = (os.getenv("DEBUG_MODE") or "").strip().lower() in ("1", "true", "yes", "on")
+if DEBUG_MODE:
+    log("DEBUG_MODE ist aktiv, die COMBI_API Verifizierung wird übersprungen!", "ERROR")
+
 
 class VerificationUnavailable(commands.CheckFailure):
     """Die Verifizierungs-API ist nicht erreichbar oder hat einen Fehler geliefert."""
@@ -52,6 +56,9 @@ def get_event_hour() -> int:
 
 def is_verified():
     def verified(ctx):
+        if DEBUG_MODE:
+            log(f"DEBUG_MODE: Verifizierung für {ctx.author.name} übersprungen!", "SYSTEM")
+            return True
         # URL und Exception-Texte nie loggen, sie enthalten den COMBI_API_KEY
         try:
             response = requests.get(
@@ -525,15 +532,15 @@ Und erhält {bet}x <:Schoko_Ei:1221556659030196284> von <@{looser}>.", color=0xe
                             await system.Delete.egg(check[0].id)
                             log(f"/group_fight : {user} sein gekochtes Hühnerei wurde entfernt!", "SYSTEM")
 
-                    if len(self.value) < 3:
+                    if len(self.value) < 4:
                         group_fight_running = False
                         for user in self.value:
                             await system.Update.reset_last_fight(user)
                             log(f"/group_fight : {user} hat sein gekochtes Hühnerei zurück erhalten!", "SYSTEM")
-                        return await self.message.reply("Nicht genug Spieler für den Gruppenkampf!")
+                        return await self.message.reply("Nicht genug Spieler für den Gruppenkampf! (mindestens 4 benötigt)")
                     
                     string = "\n".join([f"- <@{user}>" for user in self.value])
-                    embed = discord.Embed(title="Gruppenkampf", description=f"Der Gruppenkampf beginnt!\n**Teilnehmer:({len(self.value)} (minimum 4))** \n{string}", color=0xec6726)
+                    embed = discord.Embed(title="Gruppenkampf", description=f"Der Gruppenkampf beginnt!\n**Teilnehmer ({len(self.value)}):**\n{string}", color=0xec6726)
                     embed.set_footer(text=f"Made by ItsKoga ❤")
                     log(f"/group_fight : Gruppenkampf beginnt mit {len(self.value)} Spielern!", "SYSTEM")
                     msg = await self.message.reply(embed=embed)
@@ -656,13 +663,14 @@ Und erhält {bet}x <:Schoko_Ei:1221556659030196284> von <@{looser}>.", color=0xe
                 await system.Update.last_fight(interaction.user.id)
                 log(f"/group_fight : {interaction.user.name} ist dem Gruppenkampf beigetreten!", "USER_ACTION")
 
-                self.message.embeds[0].set_field_at(0, name=f"Teilnehmer({len(self.value)} (minimum 4))", value="\n".join([f"- <@{user}>" for user in self.value]), inline=False)
+                self.message.embeds[0].set_field_at(0, name=f"Teilnehmer: {len(self.value)} (mindestens 4 benötigt)", value="\n".join([f"- <@{user}>" for user in self.value]), inline=False)
                 await self.message.edit(embed=self.message.embeds[0])
 
 
         embed = discord.Embed(title="Gruppenkampf", description=f"{ctx.author.mention} hat einen Gruppenkampf gestartet! Möchtest du beitreten? Der Kampf beginnt <t:{int(tm.time()+80)}:R>.\n\
-Gewettet wird um {bet}x <:Schoko_Ei:1221556659030196284>.", color=0xec6726)
-        embed.add_field(name="Teilnehmer(1 (minimum 4))", value=f"- <@{ctx.author.id}>", inline=False)
+Gewettet wird um {bet}x <:Schoko_Ei:1221556659030196284>.\n\
+Es müssen **mindestens 4 Spieler** beitreten, damit der Kampf startet.", color=0xec6726)
+        embed.add_field(name="Teilnehmer: 1 (mindestens 4 benötigt)", value=f"- <@{ctx.author.id}>", inline=False)
         embed.set_footer(text=f"Made by ItsKoga ❤")
         log(f"/group_fight : Embed wurde erstellt!", "SYSTEM")
         view = View()
