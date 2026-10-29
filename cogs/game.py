@@ -184,11 +184,11 @@ Du möchtest keine Benachrichtigungen mehr erhalten? Dann deaktiviere den Ping e
         embed.set_footer(text=f"Made by ItsKoga ❤")
         #log("/collect : Embed wurde erstellt!", "DEBUG")
 
-        rabbit_foot = await system.Get.rabbit_foot_amount(ctx.author.id)
+        use_rabbit_foot = await system.Get.rabbit_foot_auto(ctx.author.id) and await system.Get.rabbit_foot_amount(ctx.author.id) > 0
         while True:
             locations = {}
             for loc in ("1", "2", "3", "4", "5"):
-                locations[loc] = await system.Gen.nest(loc, ctx, rabbit_foot)
+                locations[loc] = await system.Gen.nest(loc, ctx, use_rabbit_foot)
 
             empty = 0
             for nest in locations:
@@ -216,7 +216,7 @@ Du möchtest keine Benachrichtigungen mehr erhalten? Dann deaktiviere den Ping e
                 if interaction.user.id != self.value[0]:
                     return await interaction.response.send_message("Du kannst nicht für jemand anderen ein Nest auswählen!", ephemeral=True)
                 await interaction.message.edit(view=None)
-                embed = discord.Embed(title="Eiersuche", description=("Du hattest eine Hasenpfote, aus diesem Grund wurden alle Eier und Hasenpfoten verdoppelt.\n\n" if await system.Get.rabbit_foot_amount(ctx.author.id) else "")+f"**{button.label}.<:Eier_Nest:1221556705490636880>** (Deine Suche: "+(locations[button.label].type if locations[button.label].type != "empty" else "leer")+f"):\n{await system.Translate.nest(locations[button.label])}", color=0xec6726)
+                embed = discord.Embed(title="Eiersuche", description=("Du hattest eine Hasenpfote, aus diesem Grund wurden alle Eier und Hasenpfoten verdoppelt.\n\n" if use_rabbit_foot else "")+f"**{button.label}.<:Eier_Nest:1221556705490636880>** (Deine Suche: "+(locations[button.label].type if locations[button.label].type != "empty" else "leer")+f"):\n{await system.Translate.nest(locations[button.label])}", color=0xec6726)
                 for loc in locations:
                     if loc != button.label:
                         embed.add_field(name=f"{loc}.<:Eier_Nest:1221556705490636880> "+(f" ({locations[loc].type})" if locations[loc].type != 'empty' else ' (leer)'), value=await system.Translate.nest(locations[loc]), inline=True)
@@ -230,7 +230,7 @@ Du möchtest keine Benachrichtigungen mehr erhalten? Dann deaktiviere den Ping e
 
                 log(f"{ctx.author.name} hat {rewards.schokoei} Schokoeier, {rewards.gekochtesEi} gekochte Hühnereier, {rewards.ungekochtesEi} ungekochte Hühnereier, {rewards.egg_talisman} Eier Talisman und {rewards.rabbit_foot_count} Hasenpfoten gefunden!")
 
-                if await system.Get.rabbit_foot_amount(self.value[0])!= 0:
+                if use_rabbit_foot:
                     await system.Update.user_remove_one_rabbit_foot_count(self.value[0])
 
                 await system.Add.multiple_eggs(self.value[0], "Schokoei", rewards.schokoei)
@@ -286,7 +286,7 @@ Du möchtest keine Benachrichtigungen mehr erhalten? Dann deaktiviere den Ping e
 
         else:
             #log(f"/collect : {ctx.author.name} hat in der Vorwahl {location} ausgewählt!", "DEBUG") 
-            embed = discord.Embed(title="Eiersuche", description=("Du hattest eine Hasenpfote, aus diesem Grund wurden alle Eier und Hasenpfoten verdoppelt.\n\n" if await system.Get.rabbit_foot_amount(ctx.author.id) else "")+f"**{location}.<:Eier_Nest:1221556705490636880>** (Deine Suche: "+(locations[location].type if locations[location].type != "empty" else "leer")+f"):\n{await system.Translate.nest(locations[location])}", color=0xec6726)
+            embed = discord.Embed(title="Eiersuche", description=("Du hattest eine Hasenpfote, aus diesem Grund wurden alle Eier und Hasenpfoten verdoppelt.\n\n" if use_rabbit_foot else "")+f"**{location}.<:Eier_Nest:1221556705490636880>** (Deine Suche: "+(locations[location].type if locations[location].type != "empty" else "leer")+f"):\n{await system.Translate.nest(locations[location])}", color=0xec6726)
             #log("/collect : Embed wurde erstellt!", "DEBUG")
             for loc in locations:
                 if loc != location:
@@ -300,7 +300,7 @@ Du möchtest keine Benachrichtigungen mehr erhalten? Dann deaktiviere den Ping e
             await ctx.response.send_message(ctx.author.mention, embed=embed)
             #log("/collect : Embed wurde gesendet!", "DEBUG")
 
-            if await system.Get.rabbit_foot_amount(ctx.author.id)!= 0:
+            if use_rabbit_foot:
                 await system.Update.user_remove_one_rabbit_foot_count(ctx.author.id)
 
             log(f"{ctx.author.name} hat {rewards.schokoei} Schokoeier, {rewards.gekochtesEi} gekochte Hühnereier, {rewards.ungekochtesEi} ungekochte Hühnereier, {rewards.egg_talisman} Eier Talisman und {rewards.rabbit_foot_count} Hasenpfoten gefunden!")
@@ -712,6 +712,19 @@ Es müssen **mindestens 4 Spieler** beitreten, damit der Kampf startet.", color=
             await system.Update.user_egg_talisman(ctx.author.id, 1)
             await ctx.response.send_message("Dein Eier Talisman erhöht jetzt die Chance auf <:osterei:962802014226640996>!", ephemeral=True)
         log(f"{ctx.author.name} hat seinen Talisman geändert!", "USER_ACTION")
+
+
+    @slash_command(name="hasepfote", description="Schaltet das automatische Benutzen deiner Hasenpfoten an oder aus", guild_only=True)
+    @is_day()
+    async def hasepfote(self, ctx):
+        new_value = not await system.Get.rabbit_foot_auto(ctx.author.id)
+        await system.Update.user_rabbit_foot_auto(ctx.author.id, new_value)
+        amount = await system.Get.rabbit_foot_amount(ctx.author.id)
+        if new_value:
+            await ctx.response.send_message(f"Deine Hasenpfoten werden jetzt bei /collect automatisch benutzt! (Du besitzt: {amount})", ephemeral=True)
+        else:
+            await ctx.response.send_message(f"Deine Hasenpfoten werden jetzt gespart! (Du besitzt: {amount})", ephemeral=True)
+        log(f"{ctx.author.name} hat das automatische Benutzen der Hasenpfoten {'aktiviert' if new_value else 'deaktiviert'}!", "USER_ACTION")
 
 
     @slash_command(name="tickets", description="Tausche ein Gekochtes Ei gegen ein Los", guild_only=True)

@@ -44,6 +44,7 @@ class Stats(commands.Cog):
         points = system.format_number(await system.Get.points(user.id))
         rabbit_foot_amount = await system.Get.rabbit_foot_amount(user.id)
         used_rabbit_foot_amount = await system.Get.used_rabbit_foot_amount(user.id)
+        rabbit_foot_auto = await system.Get.rabbit_foot_auto(user.id)
         tickets = await system.Get.tickets(user.id)
 
         last_hit = f"<t:{profile.last_hit}:R>" if profile.last_hit != 0 else "Nie"
@@ -56,7 +57,8 @@ class Stats(commands.Cog):
         embed.add_field(name="Kuchen", value=f":cake: {cakes}", inline=True)
         embed.add_field(name="Hasenpfoten", value=f":ticket: : {tickets}\n"
                               f"Hasenpfoten: {rabbit_foot_amount}\n"
-                              f"Benutzte Hasenpfoten: {used_rabbit_foot_amount}\n", inline=True)
+                              f"Benutzte Hasenpfoten: {used_rabbit_foot_amount}\n"
+                              f"Auto-Use: {'an' if rabbit_foot_auto else 'aus'}\n", inline=True)
         embed.add_field(name="Aktionen", value=f"Zuletzt getroffen: {last_hit}\n"
                                f"Abgeworfen: {own_throws}\n"
                                f"Getroffen: {own_hits}\n"

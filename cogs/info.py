@@ -87,7 +87,7 @@ class Info(commands.Cog):
                     return await interaction.response.send_message("Nutze doch /info um dir die Erklärung des Bots anzusehen!", ephemeral=True)
                 embed = discord.Embed(title=":star: Special Items", 
                                       description="- **Eiertalisman:** Dieser erhöht die Chance auf <:osterei:962802014226640996> oder :egg:, mit /talisman kann eingestellt werden welche Chance erhöht werden soll. Erhöht außerdem minimal die Anzahl der Eier pro Nest.\n\
-- **Hasenpfote:** Eine Hasenpfote verdoppelt deine nächste Suche, du erhältst doppelt so viele Eier Hasenpfoten.", color=0xec6726)
+- **Hasenpfote:** Eine Hasenpfote verdoppelt deine nächste Suche, du erhältst doppelt so viele Eier Hasenpfoten. Hasenpfoten werden nur benutzt, wenn du sie mit /hasepfote aktiviert hast, so kannst du sie z.B. bis zum Ende des Events sparen.", color=0xec6726)
                 embed.set_footer(text=f"Made by ItsKoga ❤")
                 self.enable_all_items()
                 button.disabled = True
@@ -118,6 +118,7 @@ class Info(commands.Cog):
 - **/throw:** Wirf ein Ei ein :egg: auf einen anderen User, um diesem <:Schoko_Ei:1221556659030196284> zu klauen\n\
 - **/bake:** Lässt deine Oma einen :cake: backen\n\
 - **/talisman:** Wähle aus ob du mehr <:osterei:962802014226640996> oder :egg: finden möchtest\n\
+- **/hasepfote:** Schaltet das automatische Benutzen deiner Hasenpfoten bei /collect an oder aus\n\
 - **/notify:** Ändert die Benachrichtigungseinstellungen\n\
 - **/tickets:** Tausche <:osterei:962802014226640996> für :ticket:", color=0xec6726)  
                 embed.set_footer(text=f"Made by ItsKoga ❤")

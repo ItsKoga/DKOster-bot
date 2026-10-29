@@ -58,6 +58,7 @@ class UserRow:
     eggs_hit: int = 0
     eggs_hit_at: int = 0
     eggs_throwen_at: int = 0
+    rabbit_foot_auto: bool = False
 
 
 
@@ -190,7 +191,8 @@ class SQLiteCacheDB:
             eggs_throwen INTEGER DEFAULT 0,
             eggs_hit INTEGER DEFAULT 0,
             eggs_hit_at INTEGER DEFAULT 0,
-            eggs_throwen_at INTEGER DEFAULT 0
+            eggs_throwen_at INTEGER DEFAULT 0,
+            rabbit_foot_auto INTEGER DEFAULT 0
         );
 
         CREATE TABLE IF NOT EXISTS eggs (
@@ -240,6 +242,12 @@ class SQLiteCacheDB:
         ON CONFLICT(stat) DO UPDATE SET value = value;
         """)
 
+        # Migration: Spalte für bestehende Datenbanken nachrüsten
+        async with self.db.execute("PRAGMA table_info(users)") as cur:
+            columns = [c[1] for c in await cur.fetchall()]
+        if "rabbit_foot_auto" not in columns:
+            await self.db.execute("ALTER TABLE users ADD COLUMN rabbit_foot_auto INTEGER DEFAULT 0")
+
         await self.db.commit()
 
     async def _load_cache(self):
@@ -253,7 +261,7 @@ class SQLiteCacheDB:
         self.users.clear()
         async with self.db.execute("""
             SELECT user_id, last_hit, egg_talisman, rabbit_foot_count, used_rabbit_foot_count,
-                   notifications, points, cakes, chocolate_eggs, last_fight, used_collect, found_nests, tickets, eggs_throwen, eggs_hit, eggs_hit_at, eggs_throwen_at
+                   notifications, points, cakes, chocolate_eggs, last_fight, used_collect, found_nests, tickets, eggs_throwen, eggs_hit, eggs_hit_at, eggs_throwen_at, rabbit_foot_auto
             FROM users
         """) as cur:
             rows = await cur.fetchall()
@@ -276,7 +284,8 @@ class SQLiteCacheDB:
                 eggs_throwen=r[13],
                 eggs_hit=r[14],
                 eggs_hit_at=r[15],
-                eggs_throwen_at=r[16]
+                eggs_throwen_at=r[16],
+                rabbit_foot_auto=bool(r[17])
             )
 
         # ---- eggs + index
@@ -344,8 +353,8 @@ class SQLiteCacheDB:
                     INSERT INTO users(
                         user_id, last_hit, egg_talisman, rabbit_foot_count, used_rabbit_foot_count,
                         notifications, points, cakes, chocolate_eggs, last_fight, used_collect, found_nests,
-                        tickets, eggs_throwen, eggs_hit, eggs_hit_at, eggs_throwen_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        tickets, eggs_throwen, eggs_hit, eggs_hit_at, eggs_throwen_at, rabbit_foot_auto
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(user_id) DO UPDATE SET
                         last_hit=excluded.last_hit,
                         egg_talisman=excluded.egg_talisman,
@@ -362,7 +371,8 @@ class SQLiteCacheDB:
                         eggs_throwen=excluded.eggs_throwen,
                         eggs_hit=excluded.eggs_hit,
                         eggs_hit_at=excluded.eggs_hit_at,
-                        eggs_throwen_at=excluded.eggs_throwen_at;
+                        eggs_throwen_at=excluded.eggs_throwen_at,
+                        rabbit_foot_auto=excluded.rabbit_foot_auto;
                         
                 """, [
                     (
@@ -382,7 +392,8 @@ class SQLiteCacheDB:
                         u.eggs_throwen,
                         u.eggs_hit,
                         u.eggs_hit_at,
-                        u.eggs_throwen_at
+                        u.eggs_throwen_at,
+                        1 if u.rabbit_foot_auto else 0
                     )
                     for u in users_payload
                 ])
@@ -688,6 +699,11 @@ class Get:
         return u.rabbit_foot_count
 
     @staticmethod
+    async def rabbit_foot_auto(id):
+        u = await Get.user(id)
+        return bool(u.rabbit_foot_auto)
+
+    @staticmethod
     async def used_rabbit_foot_amount(id):
         u = await Get.user(id)
         return u.used_rabbit_foot_count
@@ -896,6 +912,14 @@ class Update:
     async def user_notifications(id, notifications):
         u = await Get.user(id)
         u.notifications = bool(notifications)
+        assert Database.handler is not None
+        async with Database.handler._lock:
+            Database.handler.dirty_users.add(u.user_id)
+
+    @staticmethod
+    async def user_rabbit_foot_auto(id, rabbit_foot_auto):
+        u = await Get.user(id)
+        u.rabbit_foot_auto = bool(rabbit_foot_auto)
         assert Database.handler is not None
         async with Database.handler._lock:
             Database.handler.dirty_users.add(u.user_id)
