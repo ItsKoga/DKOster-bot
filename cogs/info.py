@@ -80,7 +80,7 @@ class Info(commands.Cog):
                 if interaction.user.id != self.value:
                     return await interaction.response.send_message("Nutze doch /info um dir die Erklärung des Bots anzusehen!", ephemeral=True)
                 embed = discord.Embed(title="<:osterei:962802014226640996> Gekochtes Ei", 
-                                      description=f"Mit <:osterei:962802014226640996> lässt sich mit /fight Eierditschen spielen, sowie mit /groupfight ein Gruppenkampf starten. Gespielt wird um <:Schoko_Ei:1221556659030196284>, es kann eine beliebige Anzahl gesetzt werden. Bei einem normalen Eierditschen erhält der Gewinner alle <:Schoko_Ei:1221556659030196284>, bei einem Gruppenkampf der erste Platz {format_percent(settings.GROUP_FIGHT_REWARD_SPLIT[0])} des Gesamteinsatzes, Platz 2 {format_percent(settings.GROUP_FIGHT_REWARD_SPLIT[1])} und Platz 3 {format_percent(settings.GROUP_FIGHT_REWARD_SPLIT[2])}, alle anderen teilen sich {format_percent(settings.GROUP_FIGHT_CONSOLATION_SHARE)} als Trostpreis. Wichtig zu beachten ist, dass die <:osterei:962802014226640996> nach {format_duration(settings.COOKED_ROT_SECONDS)} verfaulen.", color=0xec6726)
+                                      description=f"Mit <:osterei:962802014226640996> lässt sich mit /fight Eierditschen spielen, sowie mit /group_fight ein Gruppenkampf starten. Gespielt wird um <:Schoko_Ei:1221556659030196284>, beim Eierditschen können {settings.FIGHT_MIN_BET}-{settings.FIGHT_MAX_BET} und beim Gruppenkampf {settings.GROUP_FIGHT_MIN_BET}-{settings.GROUP_FIGHT_MAX_BET} gesetzt werden. Bei einem normalen Eierditschen erhält der Gewinner alle <:Schoko_Ei:1221556659030196284>, bei einem Gruppenkampf der erste Platz {format_percent(settings.GROUP_FIGHT_REWARD_SPLIT[0])} des Gesamteinsatzes, Platz 2 {format_percent(settings.GROUP_FIGHT_REWARD_SPLIT[1])} und Platz 3 {format_percent(settings.GROUP_FIGHT_REWARD_SPLIT[2])}, alle anderen teilen sich {format_percent(settings.GROUP_FIGHT_CONSOLATION_SHARE)} als Trostpreis. Wichtig zu beachten ist, dass die <:osterei:962802014226640996> nach {format_duration(settings.COOKED_ROT_SECONDS)} verfaulen.", color=0xec6726)
                 embed.set_footer(text=f"Made by ItsKoga ❤")
                 self.enable_all_items()
                 button.disabled = True
@@ -102,8 +102,8 @@ class Info(commands.Cog):
                 if interaction.user.id != self.value:
                     return await interaction.response.send_message("Nutze doch /info um dir die Erklärung des Bots anzusehen!", ephemeral=True)
                 embed = discord.Embed(title=":star: Special Items", 
-                                      description="- **Eiertalisman:** Dieser erhöht die Chance auf <:osterei:962802014226640996> oder :egg:, mit /talisman kann eingestellt werden welche Chance erhöht werden soll. Erhöht außerdem minimal die Anzahl der Eier pro Nest.\n\
-- **Hasenpfote:** Eine Hasenpfote verdoppelt deine nächste Suche, du erhältst doppelt so viele Eier Hasenpfoten. Hasenpfoten werden nur benutzt, wenn du sie mit /hasepfote aktiviert hast, so kannst du sie z.B. bis zum Ende des Events sparen.", color=0xec6726)
+                                      description="- **Eiertalisman:** Dieser erhöht die Chance auf <:osterei:962802014226640996> oder :egg:, mit /talisman kann eingestellt werden welche Chance erhöht werden soll. Dafür sinkt die Chance auf die jeweils andere Eiersorte.\n\
+- **Hasenpfote:** Eine Hasenpfote verdoppelt deine nächste Suche, du erhältst doppelt so viele Eier, Hasenpfoten und Kuchen. Hasenpfoten werden nur benutzt, wenn du sie mit /hasepfote aktiviert hast, so kannst du sie z.B. bis zum Ende des Events sparen.", color=0xec6726)
                 embed.set_footer(text=f"Made by ItsKoga ❤")
                 self.enable_all_items()
                 button.disabled = True
@@ -131,8 +131,8 @@ class Info(commands.Cog):
 - **/leaderboard:** Zeigt die Top {settings.LEADERBOARD_SIZE} der User an\n\
 - **/achievements:** Zeigt deine Achievements und Fortschritte\n\
 - **/fight:** Startet Eierditschen gegen einen User\n\
-- **/groupfight:** Startet ein Gruppeneierditschen (mind. {settings.GROUP_FIGHT_MIN_PLAYERS} Spieler, alle 5 Minuten möglich)\n\
-- **/throw:** Wirf ein Ei ein :egg: auf einen anderen User, um diesem <:Schoko_Ei:1221556659030196284> zu klauen\n\
+- **/group_fight:** Startet ein Gruppeneierditschen (mind. {settings.GROUP_FIGHT_MIN_PLAYERS} Spieler, immer nur einer gleichzeitig)\n\
+- **/throw:** Wirf ein :egg: auf einen anderen User, um diesem <:Schoko_Ei:1221556659030196284> zu klauen\n\
 - **/bake:** Lässt deine Oma einen :cake: backen\n\
 - **/talisman:** Wähle aus ob du mehr <:osterei:962802014226640996> oder :egg: finden möchtest\n\
 - **/hasepfote:** Schaltet das automatische Benutzen deiner Hasenpfoten bei /collect an oder aus\n\

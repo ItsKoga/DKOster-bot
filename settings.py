@@ -54,8 +54,8 @@ RABBIT_FOOT_MULTIPLIER = 2
 # (0 = kein Talisman, 1 = Talisman auf Ostereier, 2 = Talisman auf rohe Eier)
 COOKED_EGG_MISS_CHANCE = {
     0: 0.577,
-    1: 0.677,
-    2: 0.477,
+    1: 0.477,
+    2: 0.677,
 }
 # Chance, dass KEIN rohes Ei im Nest ist = EGG_MISS_CHANCE_TOTAL - COOKED_EGG_MISS_CHANCE
 EGG_MISS_CHANCE_TOTAL = 0.873

@@ -20,11 +20,14 @@ class Stats(commands.Cog):
         self.bot = bot
         self.start_time = tm.time()
 
-        @tasks.loop(seconds=5)
-        async def update_lb():
-            await system.Update.leaderboard(25)
-        
-        update_lb.start()
+        self.update_lb.start()
+
+    def cog_unload(self):
+        self.update_lb.cancel()
+
+    @tasks.loop(seconds=5)
+    async def update_lb(self):
+        await system.Update.leaderboard(25)
 
 
     @slash_command(name="stats", description="Zeigt die Stats eines Users an", guild_only=True)

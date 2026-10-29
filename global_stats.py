@@ -46,7 +46,7 @@ def main():
         """
         SELECT user_id, egg_talisman, rabbit_foot_count, used_rabbit_foot_count,
              points, cakes, chocolate_eggs, used_collect, found_nests, tickets,
-               eggs_throwen, eggs_hit, own_eggs_hit, eggs_throwen_at
+               eggs_throwen, eggs_hit, eggs_hit_at, eggs_throwen_at, fights_won
         FROM users
         WHERE user_id != ?
         """,
@@ -148,9 +148,10 @@ def main():
     for uid, values in fight_stats.items():
         values["losses"] = values["fights"] - values["wins"]
 
+    # egg_fights wird vom Bot nicht befüllt, Siege stehen in users.fights_won
     print_top(
         "**Top 5 User, die die meisten Solo-Fights gewonnen haben:**",
-        sorted([(uid, v["wins"]) for uid, v in fight_stats.items()], key=lambda x: x[1], reverse=True),
+        sorted([(str(user["user_id"]), int(user["fights_won"])) for user in users], key=lambda x: x[1], reverse=True),
         " Siege",
     )
     print_top(
@@ -190,7 +191,7 @@ def main():
         str(user["user_id"]): {
             "throws": int(user["eggs_throwen"]),
             "successful": int(user["eggs_hit"]),
-            "hits": int(user["own_eggs_hit"]),
+            "hits": int(user["eggs_hit_at"]),
             "hits_received": int(user["eggs_throwen_at"]),
         }
         for user in users
@@ -231,16 +232,17 @@ def main():
         print(f"An der Location {location} wurde {stat_value(stats, location)} mal gesucht")
 
 
-    #giveaway
-    users_giveaway = [(user[0], user[12]) for user in users]
+    #giveaway: jedes Ticket ist ein Eintrag
     users_giveaway_ready = []
-    for user in users_giveaway:
-        for _ in range(user[1]):
-            users_giveaway_ready.append(user[0])
-    print(len(users_giveaway))
+    for user in users:
+        users_giveaway_ready += [str(user["user_id"])] * int(user["tickets"])
+    print(f"Giveaway-Einträge: {len(users_giveaway_ready)}")
 
-    for i in range(3):
-        print(random.choice(users_giveaway_ready))
+    if users_giveaway_ready:
+        for i in range(3):
+            print(random.choice(users_giveaway_ready))
+    else:
+        print("Keine Tickets vorhanden.")
 
     conn.close()
     print(f"\nTime: {time.strftime('%M:%S', time.gmtime(time.time() - start))}")

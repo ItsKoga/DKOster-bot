@@ -96,8 +96,9 @@ def is_verified():
 # Ende (06:00 - 22:00 Uhr)
 def is_day():
     def day(ctx):
-        time = tm.localtime()
-        if time.tm_hour < settings.EVENT_START_HOUR or time.tm_hour > settings.EVENT_END_HOUR:
+        # gleiche Zeitzone wie im Error-Handler, sonst passt die Fehlermeldung nicht
+        hour = get_event_hour()
+        if hour < settings.EVENT_START_HOUR or hour > settings.EVENT_END_HOUR:
             return False
         return True
     return commands.check(day)
@@ -125,17 +126,26 @@ class Game(commands.Cog):
             if ctx.command.name == "collect":
                 embed = discord.Embed(title="Eiersuche", description=f"Du kannst erst <t:{int(tm.time()+error.retry_after)}:R> wieder nach Eiern suchen!", color=discord.Color.red())
                 embed.set_footer(text=f"Made by ItsKoga ❤")
-                return await ctx.response.send_message(embed=embed, ephemeral=True)
+                return await ctx.respond(embed=embed, ephemeral=True)
 
             else:
                 embed = discord.Embed(title="Fehler", description=f"Du kannst erst <t:{int(tm.time()+error.retry_after)}:R> wieder `/{ctx.command.name}` nutzen!", color=discord.Color.red())
                 embed.set_footer(text=f"Made by ItsKoga ❤")
-                return await ctx.response.send_message(embed=embed, ephemeral=True)
+                return await ctx.respond(embed=embed, ephemeral=True)
 
         if isinstance(error, VerificationUnavailable):
             embed = discord.Embed(title="Fehler", description="Die Verifizierung ist gerade nicht erreichbar, bitte versuche es später erneut.", color=discord.Color.red())
             embed.set_footer(text=f"Made by ItsKoga ❤")
-            return await ctx.response.send_message(embed=embed, ephemeral=True)
+            return await ctx.respond(embed=embed, ephemeral=True)
+
+        # echte Fehler im Command (keine fehlgeschlagene Prüfung) nicht als "nicht verifiziert" melden
+        if not isinstance(error, (discord.CheckFailure, commands.CheckFailure)):
+            original = getattr(error, "original", error)
+            log(f"Unerwarteter Fehler bei {ctx.command.name}: {type(original).__name__}: {original}", "CRITICAL")
+            embed = discord.Embed(title="Fehler", description="Es ist ein unerwarteter Fehler aufgetreten, bitte versuche es später erneut.", color=discord.Color.red())
+            embed.set_footer(text=f"Made by ItsKoga ❤")
+            # ctx.respond nutzt automatisch followup, falls schon geantwortet wurde
+            return await ctx.respond(embed=embed, ephemeral=True)
 
         hour = get_event_hour()
 # Normal (22:00 Uhr)
@@ -218,7 +228,11 @@ Du möchtest keine Benachrichtigungen mehr erhalten? Dann deaktiviere den Ping e
             async def show_nest(self, button: discord.ui.Button, interaction: discord.Interaction):
                 if interaction.user.id != self.value[0]:
                     return await interaction.response.send_message("Du kannst nicht für jemand anderen ein Nest auswählen!", ephemeral=True)
-                await interaction.message.edit(view=None)
+                # sofort als gewählt markieren, damit ein zweiter Klick keine doppelte Belohnung gibt
+                if self.value[1]:
+                    return await interaction.response.defer()
+                self.value = (self.value[0], True)
+                self.stop()
                 embed = discord.Embed(title="Eiersuche", description=("Du hattest eine Hasenpfote, aus diesem Grund wurden alle Eier und Hasenpfoten verdoppelt.\n\n" if use_rabbit_foot else "")+f"**{button.label}.<:Eier_Nest:1221556705490636880>** (Deine Suche: "+(locations[button.label].type if locations[button.label].type != "empty" else "leer")+f"):\n{await system.Translate.nest(locations[button.label])}", color=0xec6726)
                 for loc in locations:
                     if loc != button.label:
@@ -229,7 +243,7 @@ Du möchtest keine Benachrichtigungen mehr erhalten? Dann deaktiviere den Ping e
 
                 embed.set_footer(text=f"Made by ItsKoga ❤")
 
-                await interaction.message.edit(embed=embed)
+                await interaction.response.edit_message(embed=embed, view=None)
 
                 log(f"{ctx.author.name} hat {rewards.schokoei} Schokoeier, {rewards.gekochtesEi} gekochte Hühnereier, {rewards.ungekochtesEi} ungekochte Hühnereier, {rewards.egg_talisman} Eier Talisman und {rewards.rabbit_foot_count} Hasenpfoten gefunden!")
 
@@ -262,7 +276,6 @@ Du möchtest keine Benachrichtigungen mehr erhalten? Dann deaktiviere den Ping e
                 log(f"{ctx.author.name} wurden die Belohnungen hinzugefügt!", "SUCCESS")
                 await system.Get.points(self.value[0])
                 await system.Update.user_add_collect(self.value[0])
-                self.value = (self.value[0], True)
                 await achievements.check_and_notify(interaction.channel, self.value[0])
 
             @discord.ui.button(label="1", style=discord.ButtonStyle.gray)
@@ -394,7 +407,6 @@ Du möchtest keine Benachrichtigungen mehr erhalten? Dann deaktiviere den Ping e
             if real_reward == reward:
                 embed = discord.Embed(title="Eierwurf", description=throw_text, color=discord.Color.green())
             else:
-                embed = discord.Embed(title="Eierwurf", description=throw_text+f"\nAllerdings hatte {user.mention} nur {eggs}x <:Schoko_Ei:1221556659030196284> und du hast somit nur {real_reward}x <:Schoko_Ei:1221556659030196284> erhalten!", color=discord.Color.green())
                 embed = discord.Embed(title="Eierwurf", description=f"Du hast ein :egg: auf {user.mention} geworfen und getroffen! Du hast {real_reward}x <:Schoko_Ei:1221556659030196284>`{percent}%` erhalten! Der rest war bei der Oma.", color=discord.Color.green())
             
             await system.Update.user_last_hit(user.id)
@@ -438,24 +450,33 @@ Du möchtest keine Benachrichtigungen mehr erhalten? Dann deaktiviere den Ping e
                 self.value = user.id
 
             async def on_timeout(self):
-                if self.value != True:
-                    self.disable_all_items()
-                    await self.message.edit(view=self)
-                    await ctx.response.send_message("Kampf Anfrage wurde nicht angenommen!", ephemeral=True)
+                self.disable_all_items()
+                await self.message.edit(view=self)
+                # ctx.response wurde schon für die Anfrage benutzt -> followup
+                await ctx.followup.send("Kampf Anfrage wurde nicht angenommen!", ephemeral=True)
 
             @discord.ui.button(label="Annehmen", style=discord.ButtonStyle.success)
             async def accept(self, button: discord.ui.Button, interaction: discord.Interaction):
                 if interaction.user.id != self.value:
                     return await interaction.response.send_message("Du kannst nicht für jemand anderen antworten!", ephemeral=True)
                 self.value = True
+                self.stop()
                 self.disable_all_items()
                 await interaction.message.edit(view=self)
                 start_time = tm.perf_counter()
 
-                # Kontostand kann sich seit der Anfrage geändert haben, daher vor dem Kampf erneut prüfen
+                # Kontostand und Eier können sich seit der Anfrage geändert haben, daher vor dem Kampf erneut prüfen
+                cooked_eggs = {}
                 for player in (ctx.author, user):
+                    error = None
                     if (await system.Get.user(player.id)).chocolate_eggs < bet:
-                        embed = discord.Embed(title="Fehler", description=f"{player.mention} hat nicht mehr genug <:Schoko_Ei:1221556659030196284>!", color=discord.Color.red())
+                        error = f"{player.mention} hat nicht mehr genug <:Schoko_Ei:1221556659030196284>!"
+                    else:
+                        cooked_eggs[player.id] = await system.Get.egg_check(player.id, "cooked")
+                        if cooked_eggs[player.id] == False:
+                            error = f"{player.mention} hat kein <:osterei:962802014226640996> mehr!"
+                    if error:
+                        embed = discord.Embed(title="Fehler", description=error, color=discord.Color.red())
                         embed.set_footer(text=f"Made by ItsKoga ❤")
                         return await interaction.response.send_message(embed=embed)
 
@@ -469,7 +490,7 @@ Du möchtest keine Benachrichtigungen mehr erhalten? Dann deaktiviere den Ping e
                 await system.Add.solo_fight(ctx.author.id, user.id, bet, winner)
                 log(f"/fight : {winner} hat {bet} Schokoeier von {looser} erhalten!", "SUCCESS")
                 await system.Update.user_add_fight_won(winner)
-                await system.Delete.egg((await system.Get.egg_check(looser, "cooked")).id)
+                await system.Delete.egg(cooked_eggs[looser].id)
                 fight_end_time = tm.perf_counter()
                 log(f"/fight : Kampf Dauer: {fight_end_time - start_time:.2f} Sekunden", "DEBUG")
 
@@ -493,6 +514,7 @@ Und erhält {bet}x <:Schoko_Ei:1221556659030196284> von <@{looser}>.", color=0xe
                 if interaction.user.id != self.value:
                     return await interaction.response.send_message("Du kannst nicht für jemand anderen antworten!", ephemeral=True)
                 self.value = False
+                self.stop()
                 self.disable_all_items()
                 await interaction.message.edit(view=self)
                 await interaction.response.send_message("Kampf Anfrage wurde abgelehnt!",)
@@ -543,11 +565,15 @@ Und erhält {bet}x <:Schoko_Ei:1221556659030196284> von <@{looser}>.", color=0xe
                         group_fight_running = False
                         return await self.message.reply(f"Das Maximum an <:Schoko_Ei:1221556659030196284> für einen Gruppenkampf beträgt {settings.GROUP_FIGHT_MAX_POT}x <:Schoko_Ei:1221556659030196284>!")
                     
-                    for user in self.value:
-                        check = await system.Get.type_eggs(user, "cooked")
+                    # über eine Kopie iterieren, da Spieler ohne Ei / ohne genug Schokoeier entfernt werden
+                    for user in list(self.value):
+                        check = await system.Get.type_eggs_not_rotten(user, "cooked")
                         if check == []:
                             self.value.remove(user)
                             log(f"/group_fight : {user} hat kein gekochtes Hühnerei!", "ERROR")
+                        elif (await system.Get.user(user)).chocolate_eggs < bet:
+                            self.value.remove(user)
+                            log(f"/group_fight : {user} hat nicht mehr genug Schokoeier!", "ERROR")
                         else:
                             await system.Delete.egg(check[0].id)
                             log(f"/group_fight : {user} sein gekochtes Hühnerei wurde entfernt!", "SYSTEM")
@@ -559,19 +585,20 @@ Und erhält {bet}x <:Schoko_Ei:1221556659030196284> von <@{looser}>.", color=0xe
                             log(f"/group_fight : {user} hat sein gekochtes Hühnerei zurück erhalten!", "SYSTEM")
                         return await self.message.reply(f"Nicht genug Spieler für den Gruppenkampf! (mindestens {settings.GROUP_FIGHT_MIN_PLAYERS} benötigt)")
                     
-                    string = "\n".join([f"- <@{user}>" for user in self.value])
-                    embed = discord.Embed(title="Gruppenkampf", description=f"Der Gruppenkampf beginnt!\n**Teilnehmer ({len(self.value)}):**\n{string}", color=0xec6726)
-                    embed.set_footer(text=f"Made by ItsKoga ❤")
-                    log(f"/group_fight : Gruppenkampf beginnt mit {len(self.value)} Spielern!", "SYSTEM")
-                    msg = await self.message.reply(embed=embed)
-
+                    # Einsätze direkt nach der Prüfung abbuchen, damit zwischendurch niemand seine Schokoeier ausgeben kann
                     eggs = 0
                     await system.Add.user(settings.SYSTEM_USER_ID)
                     for user in self.value:
                         eggs += bet
                         await system.Transfer.chocolate_eggs(user, settings.SYSTEM_USER_ID, bet)
                     log(f"/group_fight : Eggs für Belohnungen wurden geladen!", "SYSTEM")
-                                                                        
+
+                    string = "\n".join([f"- <@{user}>" for user in self.value])
+                    embed = discord.Embed(title="Gruppenkampf", description=f"Der Gruppenkampf beginnt!\n**Teilnehmer ({len(self.value)}):**\n{string}", color=0xec6726)
+                    embed.set_footer(text=f"Made by ItsKoga ❤")
+                    log(f"/group_fight : Gruppenkampf beginnt mit {len(self.value)} Spielern!", "SYSTEM")
+                    msg = await self.message.reply(embed=embed)
+
                     await asyncio.sleep(settings.GROUP_FIGHT_TEXT_DELAY)
 
                     egg_amount = eggs
@@ -642,8 +669,8 @@ Und erhält {bet}x <:Schoko_Ei:1221556659030196284> von <@{looser}>.", color=0xe
 
                     await asyncio.sleep(settings.GROUP_FIGHT_TEXT_DELAY)
                     
-                    embed = discord.Embed(title="Gruppenkampf", description=system.Gen.group_fight_loose_text(looser))
-
+                    # wird nach der Auszahlung durch die Ergebnis-Nachricht ersetzt
+                    embed = discord.Embed(title="Gruppenkampf", description=f"<@{self.value[0]}> hat den Gruppenkampf gewonnen!", color=discord.Color.green())
                     embed.set_footer(text=f"Made by ItsKoga ❤")
                     msg = await msg.reply(embed=embed)
                     log(f"/group_fight : {self.value[0]} hat den Gruppenkampf gewonnen!", "SYSTEM")
@@ -763,7 +790,7 @@ Es müssen **mindestens {settings.GROUP_FIGHT_MIN_PLAYERS} Spieler** beitreten, 
         if len(await system.Get.type_eggs_not_rotten(ctx.author.id, "cooked")) < amount:
             return await ctx.response.send_message("Du hast nicht genug <:osterei:962802014226640996>!", ephemeral=True)
         log(f"{ctx.author.name} hat /tickets ausgeführt!", "USER_ACTION")
-        await system.Add.tickets(ctx.author.id, amount)
+        amount = await system.Add.tickets(ctx.author.id, amount)
         embed = discord.Embed(title="Tickets", description=f"Du hast {amount}x <:osterei:962802014226640996> eingetauscht!", color=0xec6726)
         embed.set_footer(text=f"Made by ItsKoga ❤")
         await ctx.response.send_message(embed=embed, ephemeral=True)

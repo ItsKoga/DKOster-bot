@@ -136,6 +136,8 @@ class SQLiteCacheDB:
         self.deleted_eggs: Set[int] = set()
         self.dirty_eggs: Set[int] = set()  # Eggs mit geänderten Feldern (z.B. owner)
         self._next_temp_egg_id: int = -1
+        # temp_egg_id -> echte egg_id nach dem Flush, falls noch jemand die alte (negative) ID hält
+        self._temp_id_map: Dict[int, int] = {}
 
         # stats: key -> value (value ist immer int)
         self.dirty_stats: Set[str] = set()
@@ -367,6 +369,8 @@ class SQLiteCacheDB:
         if not users_payload and not new_eggs_payload and not deleted_eggs_payload and not dirty_eggs_payload and not stats_payload:
             return  # nix zu tun
 
+        inserted_eggs: List[Tuple[int, int, Tuple[int, str, str, str, int]]] = []  # (temp_egg_id, egg_id, entry)
+
         await self.db.execute("BEGIN;")
         try:
             # ---- users upsert
@@ -431,30 +435,15 @@ class SQLiteCacheDB:
 
             # ---- eggs inserts (AUTOINCREMENT ids)
             if new_eggs_payload:
-                # Wir inserten einzeln, damit wir lastrowid bekommen (und den Cache korrekt halten)
-                for (temp_egg_id, owner_id, creator_id, egg_type, rotten_ts) in new_eggs_payload:
-                    egg_type = normalize_egg_type(egg_type)
+                # Wir inserten einzeln, damit wir lastrowid bekommen.
+                # Der Cache wird erst nach dem Commit umgestellt, damit ein Rollback die temp-IDs nicht kaputt macht.
+                for entry in new_eggs_payload:
+                    (temp_egg_id, owner_id, creator_id, egg_type, rotten_ts) = entry
                     cur = await self.db.execute(
                         "INSERT INTO eggs(owner_id, creator_id, type, rotten_ts) VALUES (?, ?, ?, ?)",
-                        (owner_id, creator_id, egg_type, rotten_ts),
+                        (owner_id, creator_id, normalize_egg_type(egg_type), rotten_ts),
                     )
-                    egg_id = cur.lastrowid
-
-                    # Temporären Cache-Eintrag durch persistierten Eintrag ersetzen.
-                    async with self._lock:
-                        temp_row = self.eggs.pop(int(temp_egg_id), None)
-                        if temp_row:
-                            self.eggs_by_owner.get(temp_row.owner_id, set()).discard(int(temp_egg_id))
-
-                        row = EggRow(
-                            egg_id=int(egg_id),
-                            owner_id=owner_id,
-                            creator_id=creator_id,
-                            type=egg_type,
-                            rotten_ts=rotten_ts,
-                        )
-                        self.eggs[row.egg_id] = row
-                        self.eggs_by_owner.setdefault(owner_id, set()).add(row.egg_id)
+                    inserted_eggs.append((int(temp_egg_id), int(cur.lastrowid), entry))
 
             # ---- eggs updates (z.B. owner_id Änderungen)
             if dirty_eggs_payload:
@@ -478,7 +467,38 @@ class SQLiteCacheDB:
 
         except Exception:
             await self.db.rollback()
+            # Snapshot zurück in die Dirty-Sets, damit beim nächsten Flush nichts verloren geht
+            async with self._lock:
+                self.dirty_users.update(dirty_user_ids)
+                self.new_eggs = [e for e in new_eggs_payload if int(e[0]) in self.eggs] + self.new_eggs
+                self.deleted_eggs.update(deleted_eggs_payload)
+                self.dirty_eggs.update(e.egg_id for e in dirty_eggs_payload)
+                self.dirty_stats.update(dirty_stats_keys)
             raise
+
+        # Temporäre Cache-Einträge durch persistierte Einträge ersetzen.
+        async with self._lock:
+            for temp_egg_id, egg_id, (_, owner_id, creator_id, egg_type, rotten_ts) in inserted_eggs:
+                self._temp_id_map[temp_egg_id] = egg_id
+                temp_row = self.eggs.pop(temp_egg_id, None)
+                if temp_row is None:
+                    # während des Flushes gelöscht -> auch in der DB löschen
+                    self.deleted_eggs.add(egg_id)
+                    continue
+                self.eggs_by_owner.get(temp_row.owner_id, set()).discard(temp_egg_id)
+
+                row = EggRow(
+                    egg_id=egg_id,
+                    owner_id=temp_row.owner_id,
+                    creator_id=temp_row.creator_id,
+                    type=temp_row.type,
+                    rotten_ts=temp_row.rotten_ts,
+                )
+                self.eggs[row.egg_id] = row
+                self.eggs_by_owner.setdefault(row.owner_id, set()).add(row.egg_id)
+                # während des Flushes geändert (z.B. owner) -> beim nächsten Flush updaten
+                if (row.owner_id, row.creator_id, row.type, row.rotten_ts) != (owner_id, creator_id, normalize_egg_type(egg_type), rotten_ts):
+                    self.dirty_eggs.add(row.egg_id)
 
         self.log("Flush complete", "SYSTEM")    
         #self.log(f"Flush complete: {len(users_payload)} users, {len(new_eggs_payload)} new eggs, {len(dirty_eggs_payload)} updated eggs, {len(deleted_eggs_payload)} deleted eggs, {len(stats_payload)} stats.", "DEBUG")
@@ -540,11 +560,18 @@ class SQLiteCacheDB:
         eggs = await self.eggs_of_owner(owner_id)
         return [e for e in eggs if e.type == egg_type]
 
+    def _resolve_egg_id(self, egg_id: int) -> int:
+        """Übersetzt eine schon geflushte temp-ID in die echte egg_id (unter self._lock aufrufen)."""
+        eid = int(egg_id)
+        if eid < 0 and eid not in self.eggs:
+            return self._temp_id_map.get(eid, eid)
+        return eid
+
     async def egg_by_id(self, egg_id: int) -> Optional[EggView]:
         await self.wait_ready()
         now = tm.time()
         async with self._lock:
-            row = self.eggs.get(int(egg_id))
+            row = self.eggs.get(self._resolve_egg_id(egg_id))
         return EggView(row, now) if row else None
 
     async def queue_new_egg(self, owner_id: int, creator_id: int, egg_type: str):
@@ -588,7 +615,7 @@ class SQLiteCacheDB:
         new_oid = str(new_owner_id)
         
         async with self._lock:
-            row = self.eggs.get(int(egg_id))
+            row = self.eggs.get(self._resolve_egg_id(egg_id))
             if not row:
                 return
             
@@ -609,9 +636,9 @@ class SQLiteCacheDB:
         Entfernt Egg aus Cache und queue't Delete für nächsten Flush.
         """
         await self.wait_ready()
-        eid = int(egg_id)
 
         async with self._lock:
+            eid = self._resolve_egg_id(egg_id)
             row = self.eggs.pop(eid, None)
             if row:
                 self.eggs_by_owner.get(row.owner_id, set()).discard(eid)
@@ -665,19 +692,16 @@ class Get:
     
     @staticmethod
     async def points(id):
-        chocolate_eggs = await Get.user(id)
-        chocolate_eggs = chocolate_eggs.chocolate_eggs
-
-        user = await Get.user(id)        
-        cakes = user.cakes
-        points = chocolate_eggs + cakes * settings.CAKE_POINTS
+        u = await Get.user(id)
+        points = u.chocolate_eggs + u.cakes * settings.CAKE_POINTS
 
         #update points in cache (wird später beim Flush in DB geschrieben)
-        u = await Get.user(id)
-        u.points = points
-        assert Database.handler is not None
-        async with Database.handler._lock:
-            Database.handler.dirty_users.add(u.user_id)
+        # nur bei Änderung dirty markieren, sonst schreibt jeder Flush alle User (Leaderboard-Loop)
+        if u.points != points:
+            u.points = points
+            assert Database.handler is not None
+            async with Database.handler._lock:
+                Database.handler.dirty_users.add(u.user_id)
 
         return points
 
@@ -785,7 +809,8 @@ class Get:
         assert Database.handler is not None
         await Database.handler.wait_ready()
 
-        users = list(Database.handler.users.values())
+        # System-User (Gruppenkampf-Pot) wie im Leaderboard ausblenden
+        users = [u for u in Database.handler.users.values() if u.user_id != str(settings.SYSTEM_USER_ID)]
         users.sort(key=lambda u: u.points, reverse=True)
 
         for i, u in enumerate(users, start=1):
@@ -805,17 +830,16 @@ class Add:
     @staticmethod
     async def tickets(id, amount):
         u = await Get.user(id)
-        # delete one cooked egg pro ticket
-        for _ in range(amount):
-            eggs = await Get.type_eggs_not_rotten(id, "cooked")
-            if not eggs:
-                break
-            egg_to_delete = eggs[0]
-            await Database.handler.delete_egg(egg_to_delete.id)
-        u.tickets += amount
+        # delete one cooked egg pro ticket (Delete.egg zählt die Stats mit)
+        eggs = await Get.type_eggs_not_rotten(id, "cooked")
+        exchanged = min(amount, len(eggs))
+        for egg in eggs[:exchanged]:
+            await Delete.egg(egg.id)
+        u.tickets += exchanged
         assert Database.handler is not None
         async with Database.handler._lock:
             Database.handler.dirty_users.add(u.user_id)
+        return exchanged
 
     @staticmethod
     async def cake(id, nested=False):
@@ -832,9 +856,8 @@ class Add:
         if not nested:
 
             eggs = await Get.type_eggs_not_rotten(id, "uncooked")
-            for i in range(min(settings.CAKE_UNCOOKED_COST, len(eggs))):
-                egg_to_delete = eggs[i]
-                await Database.handler.delete_egg(egg_to_delete.id)
+            for egg in eggs[:settings.CAKE_UNCOOKED_COST]:
+                await Delete.egg(egg.id)
 
     @staticmethod
     async def multiple_eggs(id, egg_type, amount):
