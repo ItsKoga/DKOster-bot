@@ -3,8 +3,10 @@ import time
 
 import random
 
+import settings
 
-SYSTEM_USER_ID = "111111111111111111"
+
+SYSTEM_USER_ID = str(settings.SYSTEM_USER_ID)
 TOP_N = 5
 
 

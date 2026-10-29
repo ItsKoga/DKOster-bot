@@ -1,5 +1,7 @@
 import random
 
+import settings
+
 
 amount = 1000 # Amount of /collects to simulate
 
@@ -27,22 +29,24 @@ class Gen:
                 self.egg_talisman = egg_talisman
                 self.rabbit_foot_count = rabbit_foot_count
 
-        probabilities = (0.577, 0.296)# 1: gekochtes Ei, 2: ungekochtes Ei
-        type = random.choices(["empty", "normal", "special"], weights=[0.25, 0.7, 0.05])[0]
+        cooked = settings.COOKED_EGG_MISS_CHANCE[0]
+        probabilities = (cooked, round(settings.EGG_MISS_CHANCE_TOTAL - cooked, 3))# 1: gekochtes Ei, 2: ungekochtes Ei
+        multiplier = settings.RABBIT_FOOT_MULTIPLIER if rabbit_foot else 1
+        type = random.choices(list(settings.NEST_TYPE_WEIGHTS), weights=list(settings.NEST_TYPE_WEIGHTS.values()))[0]
         if type == "empty":
             return Nest(location=location, type="empty")
         elif type == "normal":
             return Nest(location=location, type="normal",
-                                                   schokoei=random.randint(1, 10) * (2 if rabbit_foot else 1),
-                                                   gekochtesEi=0 if random.random() < probabilities[0] else (random.randint(1, 2) * (2 if rabbit_foot else 1)),
-                                                   ungekochtesEi=0 if random.random() < probabilities[1] else (random.randint(1, 2) * (2 if rabbit_foot else 1)))
+                                                   schokoei=random.randint(*settings.NORMAL_NEST["chocolate"]) * multiplier,
+                                                   gekochtesEi=0 if random.random() < probabilities[0] else (random.randint(*settings.NORMAL_NEST["cooked"]) * multiplier),
+                                                   ungekochtesEi=0 if random.random() < probabilities[1] else (random.randint(*settings.NORMAL_NEST["uncooked"]) * multiplier))
         elif type == "special":
             return Nest(location=location, type="special",
-                                                   schokoei=random.randint(5, 15) * (2 if rabbit_foot else 1),
-                                                   gekochtesEi=0 if random.random() < probabilities[0] else (random.randint(2, 4) * (2 if rabbit_foot else 1)),
-                                                   ungekochtesEi=0 if random.random() < probabilities[1] else (random.randint(2, 4) * (2 if rabbit_foot else 1)),
-                                                   egg_talisman=1 if True and random.random() <= 0.27 else 0,
-                                                   rabbit_foot_count=1 * (2 if rabbit_foot else 1) if random.random() <= 0.395 else 0)
+                                                   schokoei=random.randint(*settings.SPECIAL_NEST["chocolate"]) * multiplier,
+                                                   gekochtesEi=0 if random.random() < probabilities[0] else (random.randint(*settings.SPECIAL_NEST["cooked"]) * multiplier),
+                                                   ungekochtesEi=0 if random.random() < probabilities[1] else (random.randint(*settings.SPECIAL_NEST["uncooked"]) * multiplier),
+                                                   egg_talisman=1 if True and random.random() <= settings.TALISMAN_DROP_CHANCE else 0,
+                                                   rabbit_foot_count=1 * multiplier if random.random() <= settings.RABBIT_FOOT_DROP_CHANCE else 0)
 
 for i in range(amount):
     if rabbit_foots > 0:
@@ -81,17 +85,17 @@ print_better(normal, "Normale Nester")
 print_better(special, "Spezielle Nester")
 
 cakes = 0
-for i in range(chocolate_eggs//10):
-    if chocolate_eggs >= 10 and uncooked_eggs >= 3:
+for i in range(chocolate_eggs//settings.CAKE_CHOCOLATE_COST):
+    if chocolate_eggs >= settings.CAKE_CHOCOLATE_COST and uncooked_eggs >= settings.CAKE_UNCOOKED_COST:
         cakes += 1
-        chocolate_eggs -= 10
-        uncooked_eggs -= 3
+        chocolate_eggs -= settings.CAKE_CHOCOLATE_COST
+        uncooked_eggs -= settings.CAKE_UNCOOKED_COST
 
 print(f"Kuchen insgesamt: {cakes}")
 print(f"Restliche Schokoeier: {chocolate_eggs}")
 print(f"Restliche Ungekochte Eier: {uncooked_eggs}")
 
-points = chocolate_eggs + cakes*10
-print(f"Prozentualer Anteil der Kuchen an den Punkten: {round(cakes*10/points*100, 2)}%")
+points = chocolate_eggs + cakes*settings.CAKE_POINTS
+print(f"Prozentualer Anteil der Kuchen an den Punkten: {round(cakes*settings.CAKE_POINTS/points*100, 2)}%")
 
     

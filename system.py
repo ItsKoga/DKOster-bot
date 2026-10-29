@@ -10,6 +10,8 @@ import aiosqlite
 import discord
 from discord.ext import tasks
 
+import settings
+
 import log_helper
 
 
@@ -80,8 +82,8 @@ class EggView:
 
         # row.rotten_ts ist "tm.time()" beim Insert
         self.is_rotten = (
-            (row.rotten_ts <= now - 3600 and row.type == "uncooked")
-            or (row.rotten_ts <= now - 86400 and row.type == "cooked")
+            (row.rotten_ts <= now - settings.UNCOOKED_ROT_SECONDS and row.type == "uncooked")
+            or (row.rotten_ts <= now - settings.COOKED_ROT_SECONDS and row.type == "cooked")
         )
 
 
@@ -453,7 +455,7 @@ class SQLiteCacheDB:
         #self.log(f"Flush complete: {len(users_payload)} users, {len(new_eggs_payload)} new eggs, {len(dirty_eggs_payload)} updated eggs, {len(deleted_eggs_payload)} deleted eggs, {len(stats_payload)} stats.", "DEBUG")
 
 
-    @tasks.loop(minutes=1)
+    @tasks.loop(minutes=settings.SAVE_INTERVAL_MINUTES)
     async def flush_loop(self):
         """
         Hintergrund-Loop: speichert alle 5 Minuten.
@@ -627,8 +629,8 @@ class Get:
     async def probailities(id):
         talisman = await Get.talisman_type(id)
 
-        cooked = 0.577 if talisman == 0 else 0.677 if talisman == 1 else 0.477
-        uncooked = round(0.873 - cooked, 3)
+        cooked = settings.COOKED_EGG_MISS_CHANCE.get(talisman, settings.COOKED_EGG_MISS_CHANCE[0])
+        uncooked = round(settings.EGG_MISS_CHANCE_TOTAL - cooked, 3)
 
         return (cooked, uncooked)
     
@@ -639,7 +641,7 @@ class Get:
 
         user = await Get.user(id)        
         cakes = user.cakes
-        points = chocolate_eggs + cakes * 10
+        points = chocolate_eggs + cakes * settings.CAKE_POINTS
 
         #update points in cache (wird später beim Flush in DB geschrieben)
         u = await Get.user(id)
@@ -686,7 +688,7 @@ class Get:
         eggs = await Get.eggs(id)
         chocolate_eggs = (await Get.user(id)).chocolate_eggs
         uncooked_eggs = len([e for e in eggs if normalize_egg_type(e.type) == "uncooked" and e.is_rotten is False])
-        return chocolate_eggs >= 10 and uncooked_eggs >= 3
+        return chocolate_eggs >= settings.CAKE_CHOCOLATE_COST and uncooked_eggs >= settings.CAKE_UNCOOKED_COST
 
     @staticmethod
     async def notifications(id):
@@ -731,19 +733,18 @@ class Get:
     @staticmethod
     async def probabilities(id):
         talisman = await Get.talisman_type(id)
-        cooked = 0.577 if talisman == 0 else 0.677 if talisman == 1 else 0.477
-        uncooked = round(0.873 - cooked, 3)
+        cooked = settings.COOKED_EGG_MISS_CHANCE.get(talisman, settings.COOKED_EGG_MISS_CHANCE[0])
+        uncooked = round(settings.EGG_MISS_CHANCE_TOTAL - cooked, 3)
         return (cooked, uncooked)
 
     @staticmethod
     def throw_percent(points):
         # rein logisch, kein DB Zugriff -> kann sync bleiben
-        if points <= 30:
-            return random.randint(20, 50)
-        elif points <= 150:
-            return random.randint(7, 20)
-        else:
-            return random.randint(2, 7)
+        for max_points, (low, high) in settings.THROW_PERCENT_TIERS:
+            if max_points is None or points <= max_points:
+                return random.randint(low, high)
+        low, high = settings.THROW_PERCENT_TIERS[-1][1]
+        return random.randint(low, high)
 
     @staticmethod
     async def tickets(id):
@@ -792,7 +793,7 @@ class Add:
         u = await Get.user(id)
         u.cakes += 1
         if not nested:
-            u.chocolate_eggs -= 10
+            u.chocolate_eggs -= settings.CAKE_CHOCOLATE_COST
 
         assert Database.handler is not None
         async with Database.handler._lock:
@@ -801,7 +802,7 @@ class Add:
         if not nested:
 
             eggs = await Get.type_eggs_not_rotten(id, "uncooked")
-            for i in range(min(3, len(eggs))):
+            for i in range(min(settings.CAKE_UNCOOKED_COST, len(eggs))):
                 egg_to_delete = eggs[i]
                 await Database.handler.delete_egg(egg_to_delete.id)
 
@@ -997,8 +998,7 @@ class Update:
 class Gen:
     @staticmethod
     async def nest(location, ctx, rabbit_foot):
-        if rabbit_foot != 0:
-            rabbit_foot = True
+        multiplier = settings.RABBIT_FOOT_MULTIPLIER if rabbit_foot else 1
         class Nest:
             def __init__(self, location, type, schokoei=0, gekochtesEi=0, ungekochtesEi=0, egg_talisman=0, rabbit_foot_count=0, cakes=0):
                 self.location = location
@@ -1011,22 +1011,22 @@ class Gen:
                 self.cakes = cakes
 
         probabilities = await Get.probabilities(ctx.author.id)
-        type = random.choices(["empty", "normal", "special"], weights=[0.25, 0.7, 0.05])[0]
+        type = random.choices(list(settings.NEST_TYPE_WEIGHTS), weights=list(settings.NEST_TYPE_WEIGHTS.values()))[0]
         if type == "empty":
             return Nest(location=location, type="empty")
         elif type == "normal":
             return Nest(location=location, type="normal",
-                                                   schokoei=random.randint(1, 10) * (2 if rabbit_foot else 1),
-                                                   gekochtesEi=0 if random.random() < probabilities[0] else (random.randint(1, 2) * (2 if rabbit_foot else 1)),
-                                                   ungekochtesEi=0 if random.random() < probabilities[1] else (random.randint(1, 2) * (2 if rabbit_foot else 1)))
+                                                   schokoei=random.randint(*settings.NORMAL_NEST["chocolate"]) * multiplier,
+                                                   gekochtesEi=0 if random.random() < probabilities[0] else (random.randint(*settings.NORMAL_NEST["cooked"]) * multiplier),
+                                                   ungekochtesEi=0 if random.random() < probabilities[1] else (random.randint(*settings.NORMAL_NEST["uncooked"]) * multiplier))
         elif type == "special":
             return Nest(location=location, type="special",
-                                                   schokoei=random.randint(5, 15) * (2 if rabbit_foot else 1),
-                                                   gekochtesEi=0 if random.random() < probabilities[0] else (random.randint(2, 4) * (2 if rabbit_foot else 1)),
-                                                   ungekochtesEi=0 if random.random() < probabilities[1] else (random.randint(2, 4) * (2 if rabbit_foot else 1)),
-                                                   egg_talisman=1 if await Get.talisman_check(ctx.author.id) and random.random() <= 0.27 else 0,
-                                                   rabbit_foot_count=1 * (2 if rabbit_foot else 1) if random.random() <= 0.395 else 0,
-                                                   cakes=1 * (2 if rabbit_foot else 1) if random.random() <= 0.5 else 0)
+                                                   schokoei=random.randint(*settings.SPECIAL_NEST["chocolate"]) * multiplier,
+                                                   gekochtesEi=0 if random.random() < probabilities[0] else (random.randint(*settings.SPECIAL_NEST["cooked"]) * multiplier),
+                                                   ungekochtesEi=0 if random.random() < probabilities[1] else (random.randint(*settings.SPECIAL_NEST["uncooked"]) * multiplier),
+                                                   egg_talisman=1 if await Get.talisman_check(ctx.author.id) and random.random() <= settings.TALISMAN_DROP_CHANCE else 0,
+                                                   rabbit_foot_count=1 * multiplier if random.random() <= settings.RABBIT_FOOT_DROP_CHANCE else 0,
+                                                   cakes=1 * multiplier if random.random() <= settings.CAKE_DROP_CHANCE else 0)
         
     def solo_fight_text(winner, loser, chocolate_egg_bet, participants):
         strig = random.choice(["Die beiden Eier scheinen einiges auszuhalten.",
@@ -1204,7 +1204,7 @@ class Translate:
             users = list(Database.handler.users.values())
 
         # Filter wie früher (111111...)
-        users = [u for u in users if u.user_id != "111111111111111111"]
+        users = [u for u in users if u.user_id != str(settings.SYSTEM_USER_ID)]
         users.sort(key=lambda u: u.points, reverse=True)
 
         users = users[:top]

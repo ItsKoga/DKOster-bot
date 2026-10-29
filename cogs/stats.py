@@ -8,6 +8,7 @@ import asyncio
 import os
 
 import log_helper
+import settings
 import system
 
 log = log_helper.create("Stats")
@@ -79,7 +80,7 @@ class Stats(commands.Cog):
 
         points = system.format_number(await system.Get.points(ctx.author.id))
 
-        leaderboard_data = await system.Translate.leaderboard(10)
+        leaderboard_data = await system.Translate.leaderboard(settings.LEADERBOARD_SIZE)
         user_position = await system.Get.top_position(ctx.author.id)
         embed = discord.Embed(title="🏆 Leaderboard", color=0xec6726)
         embed.add_field(name="Top 10 Spieler", value=leaderboard_data, inline=False)
