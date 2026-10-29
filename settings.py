@@ -11,6 +11,13 @@ EVENT_END_HOUR = 21   # Nach dieser Stunde (also ab 22:00 Uhr) ist das Event zu 
 
 
 # ----------------------------
+# Verifizierung (Combi API Cache)
+# ----------------------------
+VERIFIED_CACHE_SECONDS = 3600     # So lange bleibt ein verifizierter User im Cache (1h)
+UNVERIFIED_CACHE_SECONDS = 300    # So lange bleibt ein nicht verifizierter User im Cache (5 Min.)
+
+
+# ----------------------------
 # /collect
 # ----------------------------
 COLLECT_COOLDOWN = 120          # Sekunden zwischen zwei /collect

@@ -22,6 +22,7 @@ import discord
 log = log_helper.create("Game")
 group_fight_running = False
 throw_cooldowns = {}  # user_id -> Zeitpunkt, ab dem wieder geworfen werden darf (nur im Speicher)
+verification_cache = {}  # user_id -> (verifiziert, Ablaufzeitpunkt) (nur im Speicher)
 EVENT_TIMEZONE = os.getenv("EVENT_TIMEZONE", "Europe/Berlin")
 
 
@@ -62,6 +63,13 @@ def is_verified():
         if DEBUG_MODE:
             log(f"DEBUG_MODE: Verifizierung für {ctx.author.name} übersprungen!", "SYSTEM")
             return True
+        cached = verification_cache.get(ctx.author.id)
+        if cached is not None:
+            cached_verified, expires_at = cached
+            if tm.time() < expires_at:
+                log(f"Verifizierung für {ctx.author.name} aus dem Cache: {cached_verified}", "SYSTEM")
+                return cached_verified
+            verification_cache.pop(ctx.author.id, None)
         # URL und Exception-Texte nie loggen, sie enthalten den COMBI_API_KEY
         try:
             response = requests.get(
@@ -76,9 +84,12 @@ def is_verified():
         if not isinstance(response, dict) or response.get("success") is not True:
             log(f"Bei der Verifizierung Anfrage ist ein Fehler aufgetreten! {response}", "CRITICAL")
             raise VerificationUnavailable()
+        # Fehler werden nicht gecacht, nur echte Antworten der API
         if response.get("verified"):
+            verification_cache[ctx.author.id] = (True, tm.time() + settings.VERIFIED_CACHE_SECONDS)
             log(f"{ctx.author.name} ist verifiziert!", "USER_ACTION")
             return True
+        verification_cache[ctx.author.id] = (False, tm.time() + settings.UNVERIFIED_CACHE_SECONDS)
         log(f"{ctx.author.name} ist nicht verifiziert!", "ERROR")
         return False
     return commands.check(verified)
@@ -166,7 +177,7 @@ class Game(commands.Cog):
 #            embed.set_footer(text=f"Made by ItsKoga ❤")
 #            return await ctx.response.send_message(embed=embed, ephemeral=True)
         else:
-            embed = discord.Embed(title="Fehler", description="An dem Oster-event können nur verifizierte User teilnehmen! Du kannst dich in <#665566988319326275> mit /verify verifizieren!", color=discord.Color.red())
+            embed = discord.Embed(title="Fehler", description=f"An dem Oster-event können nur verifizierte User teilnehmen! Du kannst dich in <#665566988319326275> mit /verify verifizieren!\n\n*Hinweis: Nach der Verifizierung kann es bis zu {settings.UNVERIFIED_CACHE_SECONDS // 60} Minuten dauern, bis du am Event teilnehmen kannst.*", color=discord.Color.red())
             embed.set_footer(text=f"Made by ItsKoga ❤")
             return await ctx.response.send_message(embed=embed, ephemeral=True)
         
