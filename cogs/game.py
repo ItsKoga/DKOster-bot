@@ -20,6 +20,7 @@ import discord
 
 log = log_helper.create("Game")
 group_fight_running = False
+throw_cooldowns = {}  # user_id -> Zeitpunkt, ab dem wieder geworfen werden darf (nur im Speicher)
 EVENT_TIMEZONE = os.getenv("EVENT_TIMEZONE", "Europe/Berlin")
 
 
@@ -341,6 +342,8 @@ Du möchtest keine Benachrichtigungen mehr erhalten? Dann deaktiviere den Ping e
             return await ctx.response.send_message("Du kannst nicht auf dich selbst werfen!", ephemeral=True)
         if user.bot:
             return await ctx.response.send_message("Du kannst nicht auf Bots werfen!", ephemeral=True)
+        if throw_cooldowns.get(ctx.author.id, 0) > tm.time():
+            return await ctx.response.send_message(f"Du hast gerade erst getroffen! Du kannst <t:{int(throw_cooldowns[ctx.author.id])}:R> wieder werfen.", ephemeral=True)
         check = await system.Get.egg_check(ctx.author.id, "uncooked")
         if check == False:
             return await ctx.response.send_message("Du hast keine :egg:!", ephemeral=True)
@@ -363,7 +366,7 @@ Du möchtest keine Benachrichtigungen mehr erhalten? Dann deaktiviere den Ping e
         else:
             points = defender.points
             percent = system.Get.throw_percent(points)
-            reward = int(points/100*percent)
+            reward = min(int(points/100*percent), settings.THROW_MAX_STEAL)
 
             eggs = defender.chocolate_eggs
             embed = None
@@ -385,6 +388,7 @@ Du möchtest keine Benachrichtigungen mehr erhalten? Dann deaktiviere den Ping e
                 embed = discord.Embed(title="Eierwurf", description=f"Du hast ein :egg: auf {user.mention} geworfen und getroffen! Du hast {real_reward}x <:Schoko_Ei:1221556659030196284>`{percent}%` erhalten! Der rest war bei der Oma.", color=discord.Color.green())
             
             await system.Update.user_last_hit(user.id)
+            throw_cooldowns[ctx.author.id] = tm.time() + settings.THROW_HIT_COOLDOWN
 
         
         await system.Delete.egg(check.id)
@@ -557,10 +561,11 @@ Und erhält {bet}x <:Schoko_Ei:1221556659030196284> von <@{looser}>.", color=0xe
 
                     egg_amount = eggs
                     rewards = [int(egg_amount*share) for share in settings.GROUP_FIGHT_REWARD_SPLIT]
-                    if sum(rewards) < egg_amount:
-                        rewards[0] += sum(rewards) - egg_amount
-                    if sum(rewards) > bet*len(self.value):
-                        rewards[0] += sum(rewards) - egg_amount
+                    others = len(self.value) - len(rewards)
+                    if others > 0:
+                        rewards += [int(egg_amount*settings.GROUP_FIGHT_CONSOLATION_SHARE/others)] * others
+                    # Rest (Rundung bzw. Trostpreis ohne weitere Spieler) geht an den Sieger
+                    rewards[0] += egg_amount - sum(rewards)
                     log(f"/group_fight : Belohnungen wurden berechnet! ({rewards})", "SYSTEM")
 
                     top = []
@@ -638,7 +643,7 @@ Und erhält {bet}x <:Schoko_Ei:1221556659030196284> von <@{looser}>.", color=0xe
                     embed = discord.Embed(title="Gruppenkampf", description=f"<@{self.value[0]}> hat den Gruppenkampf gewonnen!\n\n\
 <@{self.value[0]}> erhält {rewards[0]}x <:Schoko_Ei:1221556659030196284>!\n\
 <@{top[0]}> erhält {rewards[1]}x <:Schoko_Ei:1221556659030196284>!\n\
-<@{top[1]}> erhält {rewards[2]}x <:Schoko_Ei:1221556659030196284>!", color=discord.Color.green())
+<@{top[1]}> erhält {rewards[2]}x <:Schoko_Ei:1221556659030196284>!" + (f"\nAlle anderen erhalten je {rewards[3]}x <:Schoko_Ei:1221556659030196284> als Trostpreis!" if len(rewards) > 3 else ""), color=discord.Color.green())
                     embed.set_footer(text=f"Made by ItsKoga ❤")
                     await msg.edit(embed=embed)
                     group_fight_running = False

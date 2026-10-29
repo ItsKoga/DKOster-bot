@@ -43,6 +43,7 @@ class User:
         self.tickets = 0
         self.next_collect = 0
         self.last_hit = -10**9
+        self.throw_ready = 0  # Cooldown nach eigenem Treffer
         self.online = False
         self.stats = defaultdict(int)
 
@@ -143,11 +144,12 @@ def throw(thrower, defender, now, rng, totals):
     if rng.random() >= settings.THROW_SUCCESS_CHANCE:
         return
     percent = throw_percent(defender.points, rng)
-    reward = int(defender.points / 100 * percent)
+    reward = min(int(defender.points / 100 * percent), settings.THROW_MAX_STEAL)
     real_reward = min(reward, defender.chocolate_eggs)
     defender.chocolate_eggs -= real_reward
     thrower.chocolate_eggs += real_reward
     defender.last_hit = now
+    thrower.throw_ready = now + settings.THROW_HIT_COOLDOWN
     thrower.stats["hits"] += 1
     thrower.stats["stolen"] += real_reward
     defender.stats["lost_by_throw"] += real_reward
@@ -202,10 +204,12 @@ def group_fight(starter, users, rng, totals):
         u.stats["group_fight_profit"] -= bet
         u.stats["group_fights"] += 1
         egg_amount += bet
+    # Gleiche Aufteilung wie in cogs/game.py
     rewards = [int(egg_amount * share) for share in settings.GROUP_FIGHT_REWARD_SPLIT]
-    # Gleiche Rundungskorrektur wie in cogs/game.py
-    if sum(rewards) < egg_amount:
-        rewards[0] += sum(rewards) - egg_amount
+    others = len(players) - len(rewards)
+    if others > 0:
+        rewards += [int(egg_amount * settings.GROUP_FIGHT_CONSOLATION_SHARE / others)] * others
+    rewards[0] += egg_amount - sum(rewards)
 
     ranking = players[:]
     rng.shuffle(ranking)
@@ -215,7 +219,6 @@ def group_fight(starter, users, rng, totals):
     ranking[0].stats["group_fight_wins"] += 1
     totals["group_fights"] += 1
     totals["group_fight_players"] += len(players)
-    totals["group_fight_lost_eggs"] += egg_amount - sum(rewards)
 
 
 def exchange_tickets(user, keep=0):
@@ -241,18 +244,19 @@ def act(user, users, ranking, now, is_last_day, rng, totals):
         collect(user, now, rng)
 
     # Spätstarter: wirft jedes rohe Ei sofort auf den aktuell Besten
+    can_throw = bool(user.uncooked) and now >= user.throw_ready
     if tactic == "Spätstarter":
-        if user.uncooked:
+        if can_throw:
             targets = throw_targets(user, ranking, now)
             if targets:
                 throw(user, targets[0], now, rng, totals)
     # Werfer: rohe Eier bevorzugt auf die Top-Spieler werfen
-    elif tactic == "Werfer" and user.uncooked and rng.random() < 0.7:
+    elif tactic == "Werfer" and can_throw and rng.random() < 0.7:
         targets = throw_targets(user, ranking[:settings.LEADERBOARD_SIZE], now) or throw_targets(user, users, now)
         if targets:
             throw(user, rng.choice(targets), now, rng, totals)
     # Alle anderen werfen nur überschüssige rohe Eier, die sie nicht zum Backen brauchen
-    elif tactic != "Sammler" and len(user.uncooked) > settings.CAKE_UNCOOKED_COST and user.chocolate_eggs < settings.CAKE_CHOCOLATE_COST and rng.random() < 0.2:
+    elif tactic != "Sammler" and can_throw and len(user.uncooked) > settings.CAKE_UNCOOKED_COST and user.chocolate_eggs < settings.CAKE_CHOCOLATE_COST and rng.random() < 0.2:
         targets = throw_targets(user, users, now)
         if targets:
             throw(user, rng.choice(targets), now, rng, totals)
@@ -329,9 +333,10 @@ def print_settings():
     print(f"Nester: {settings.NEST_TYPE_WEIGHTS}, normal {settings.NORMAL_NEST}, special {settings.SPECIAL_NEST}")
     print(f"Drops (special): Talisman {settings.TALISMAN_DROP_CHANCE}, Hasenpfote {settings.RABBIT_FOOT_DROP_CHANCE}, Kuchen {settings.CAKE_DROP_CHANCE}")
     print(f"Kuchen: {settings.CAKE_CHOCOLATE_COST} Schokoeier + {settings.CAKE_UNCOOKED_COST} rohe Eier = {settings.CAKE_POINTS} Punkte")
-    print(f"Throw: Chance {settings.THROW_SUCCESS_CHANCE}, Tiers {settings.THROW_PERCENT_TIERS}")
+    print(f"Throw: Chance {settings.THROW_SUCCESS_CHANCE}, Tiers {settings.THROW_PERCENT_TIERS}, max. {settings.THROW_MAX_STEAL} pro Treffer, "
+          f"Cooldown nach Treffer {settings.THROW_HIT_COOLDOWN}s")
     print(f"Fight: {settings.FIGHT_MIN_BET}-{settings.FIGHT_MAX_BET}, Gruppe: {settings.GROUP_FIGHT_MIN_BET}-{settings.GROUP_FIGHT_MAX_BET}, "
-          f"min. {settings.GROUP_FIGHT_MIN_PLAYERS} Spieler, Split {settings.GROUP_FIGHT_REWARD_SPLIT}")
+          f"min. {settings.GROUP_FIGHT_MIN_PLAYERS} Spieler, Split {settings.GROUP_FIGHT_REWARD_SPLIT} + {settings.GROUP_FIGHT_CONSOLATION_SHARE} Trostpreis")
     print()
 
 
@@ -374,8 +379,7 @@ def print_totals(users, totals, runs):
     hit_rate = round(totals['hits'] / totals['throws'] * 100, 1) if totals['throws'] else 0
     print(f"Würfe: {per_run(totals['throws'])}, Treffer: {hit_rate}%, geklaut: {per_run(totals['stolen'])} Schokoeier")
     print(f"Fights: {per_run(totals['fights'])}  |  Gruppenkämpfe: {per_run(totals['group_fights'])} von {per_run(totals['group_fights_started'])} gestartet "
-          f"(Ø {round(totals['group_fight_players'] / totals['group_fights'], 1) if totals['group_fights'] else 0} Spieler, "
-          f"{per_run(totals['group_fight_lost_eggs'])} Schokoeier durch Rundung verloren)")
+          f"(Ø {round(totals['group_fight_players'] / totals['group_fights'], 1) if totals['group_fights'] else 0} Spieler)")
     print(f"Tickets: {sum(u.tickets for u in users)}  |  Punkte gesamt: {total_points}, Ø {round(total_points / len(users), 1)} pro User")
 
 

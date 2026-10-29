@@ -71,15 +71,17 @@ COOKED_ROT_SECONDS = 86400      # Gekochte Eier
 # ----------------------------
 # /throw
 # ----------------------------
-THROW_SUCCESS_CHANCE = 0.5
+THROW_SUCCESS_CHANCE = 0.4
 THROW_PROTECTION_SECONDS = 300  # So lange kann ein getroffener User nicht erneut abgeworfen werden
+THROW_HIT_COOLDOWN = 180        # So lange muss der Werfer nach einem Treffer warten, bis er wieder werfen kann
+THROW_MAX_STEAL = 45            # Maximal so viele Schokoeier pro Treffer
 
 # Prozent der Punkte des Getroffenen, die geklaut werden, abhängig von dessen Punkten
 # (bis_punkte, (min_prozent, max_prozent)), None = alles darüber
 THROW_PERCENT_TIERS = [
-    (30, (20, 50)),
-    (150, (7, 20)),
-    (None, (2, 7)),
+    (30, (10, 25)),
+    (150, (4, 10)),
+    (None, (1, 4)),
 ]
 
 
@@ -97,10 +99,11 @@ FIGHT_TEXT_DELAY = 4            # Sekunden zwischen den Kampf-Nachrichten
 GROUP_FIGHT_MIN_BET = 4
 GROUP_FIGHT_MAX_BET = 150
 GROUP_FIGHT_MAX_POT = 2000      # Maximaler Gesamteinsatz
-GROUP_FIGHT_MIN_PLAYERS = 4
+GROUP_FIGHT_MIN_PLAYERS = 3
 GROUP_FIGHT_JOIN_TIMEOUT = 60   # Sekunden zum Beitreten
 GROUP_FIGHT_TEXT_DELAY = 5      # Sekunden zwischen den Kampf-Nachrichten
-GROUP_FIGHT_REWARD_SPLIT = (0.6, 0.25, 0.15)  # Platz 1, 2, 3
+GROUP_FIGHT_REWARD_SPLIT = (0.5, 0.25, 0.15)  # Platz 1, 2, 3
+GROUP_FIGHT_CONSOLATION_SHARE = 0.1  # Wird unter allen ab Platz 4 aufgeteilt (Split + Trostpreis darf max. 1 sein)
 GROUP_FIGHT_RESET_CODE = 4444   # Einsatz, mit dem der Owner einen hängenden Gruppenkampf zurücksetzt
 
 
@@ -109,7 +112,7 @@ GROUP_FIGHT_RESET_CODE = 4444   # Einsatz, mit dem der Owner einen hängenden Gr
 # ----------------------------
 CAKE_CHOCOLATE_COST = 10
 CAKE_UNCOOKED_COST = 3
-CAKE_POINTS = 10                # Punkte pro Kuchen (ein Schokoei = 1 Punkt)
+CAKE_POINTS = 12                # Punkte pro Kuchen (ein Schokoei = 1 Punkt)
 
 
 # ----------------------------
